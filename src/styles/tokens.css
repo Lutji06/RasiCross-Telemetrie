@@ -6,7 +6,8 @@
 :root{
   /* Surfaces — deep navy/slate */
   --bg:#070912;
-  --bg-grad:radial-gradient(ellipse 1200px 800px at 70% -10%, #0e1424 0%, #070912 60%);
+  /* Unslop: flache Flaeche statt Farbwolke -- Tiefe kommt aus den Stufen. */
+  --bg-grad:var(--bg);
   --surf:#0e1220;
   --surf2:#141a2c;
   --surf3:#1b2238;
@@ -55,10 +56,11 @@
   --sh-sm:0 1px 2px rgba(0,0,0,.3);
   --sh-md:0 8px 28px rgba(0,0,0,.35);
   --sh-lg:0 24px 60px rgba(0,0,0,.5);
-  --sh-glow:0 0 40px var(--pr-glow);
-  /* Transition */
-  --t:.2s cubic-bezier(.4,0,.2,1);
-  --t-sp:.4s cubic-bezier(.34,1.56,.64,1);
+  /* Transition -- EINE Kurve (ease-out, kein Ueberschwingen), kurze Dauer.
+     --t-props benennt die Eigenschaften statt eines Catch-all "all". */
+  --ease:cubic-bezier(.22,1,.36,1);
+  --t:.16s var(--ease);
+  --t-props:color var(--t),background-color var(--t),border-color var(--t),opacity var(--t),transform var(--t),box-shadow var(--t);
   /* Sidebar */
   --side-w:248px;
   /* Phase 49: Solitaer-Farben, aus dem Bestand gehoben (Wert unveraendert) */
@@ -114,16 +116,18 @@
   --dark-on-red:#1a0508;
   /* Phase 50: Skalen (User-Entscheid Volles Soll, 2026-07-14) */
   /* Spacing */
+  /* Unslop: 4px-Raster. 14/18 entfallen (-> 16/20); 6 und 10 bleiben nur
+     als Innenabstand kleiner Bedienelemente (2px-Nudge). */
   --sp-2:2px; --sp-4:4px; --sp-6:6px; --sp-8:8px; --sp-10:10px;
-  --sp-12:12px; --sp-14:14px; --sp-18:18px; --sp-24:24px;
+  --sp-12:12px; --sp-16:16px; --sp-20:20px; --sp-24:24px; --sp-32:32px;
   /* Typo (>20px bleibt individuell). Phase 69: 9px entfaellt -- 10px ist
      die Untergrenze, darunter kippt Versal-Mono in Unleserlichkeit. */
   --fs-10:10px; --fs-11:11px; --fs-12:12px; --fs-13:13px;
   --fs-14:14px; --fs-15:15px; --fs-17:17px; --fs-18:18px; --fs-20:20px;
   /* Radius-Ergaenzungen */
   --r-xs:6px; --r-pill:999px;
-  /* Glow/Ring (Groesse; Farbe wird dahinter komponiert) */
-  --glow-sm:0 0 8px; --glow-md:0 0 12px; --glow-lg:0 4px 18px;
+  /* Ring (Groesse; Farbe wird dahinter komponiert). Glow-Stufen entfallen
+     (Unslop): Tiefe kommt aus Flaechenstufen und Haarlinien. */
   --ring:0 0 0 3px;
   /* High-Contrast-Konturen (outdoor) */
   --outline-hc:#000;
@@ -134,7 +138,7 @@
 
 [data-theme=light]{
   --bg:#f4f6fb;
-  --bg-grad:radial-gradient(ellipse 1200px 800px at 70% -10%, #ffffff 0%, #eef1f7 60%);
+  --bg-grad:var(--bg);
   --surf:#ffffff;
   --surf2:#fafbfd;
   --surf3:#f1f3f9;
@@ -259,8 +263,8 @@ html,body{
   line-height:1.55;
   -webkit-font-smoothing:antialiased;
   -moz-osx-font-smoothing:grayscale;
-  letter-spacing:-.005em;
 }
+b,strong{font-weight:600}
 body{
   background:var(--bg-grad);
   background-attachment:fixed;

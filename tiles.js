@@ -79,10 +79,19 @@ function bboxToCanvasTransform(bbox, z, canvasW, canvasH, paddingPx) {
   return { ox, oy, sc, gxBase, gyBase, z };
 }
 
+// Verzeichnisname fuer den Tile-Cache eines Hosts. Ein Port ("host:8080")
+// ist unter Windows kein gueltiger Ordnername -- der Cache wurde dann nie
+// geschrieben. Alles ausser Buchstaben, Ziffern, Punkt und Minus wird zu "_";
+// reine Punkt-Namen (".", "..") und Leeres werden zu "unknown".
+function safeHostDir(host) {
+  const s = String(host == null ? '' : host).trim().replace(/[^A-Za-z0-9.-]/g, '_');
+  return (!s || /^\.+$/.test(s)) ? 'unknown' : s;
+}
+
 const API = {
   TILE_SIZE,
   lonToGlobalX, latToGlobalY, globalXToLon, globalYToLat,
-  tilesForBbox, pickZoom, bboxToCanvasTransform,
+  tilesForBbox, pickZoom, bboxToCanvasTransform, safeHostDir,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -5,21 +5,15 @@
 //  ist die Datensicherung als JSON -- nach dem Rueckbau der einzige
 //  Weg, Rennen aus der App zu holen. Nur Deklarationen auf Top-Level.
 // ============================================================
-import { state, rcAlert, rcConfirm, rcToast, saveData, SAVE_KEY,
-         activeKart } from './rasicross.js';
+import { rcAlert, rcConfirm, rcToast,
+         exportPayload, importPayload, clearSavedData } from './rasicross.js';
 
+// Die Sicherung ist derselbe Stand, den die App speichert (store.js) --
+// frueher eine eigene, kuerzere Feldliste: Kalibrierung, Motorstunden,
+// Statistik sowie Namen/Farben der Karts fehlten darin, und der Import
+// uebernahm Strecke, Start/Ziel und Sektoren nicht.
 function exportAll() {
-  const k = activeKart();
-  const data = {
-    version: '9.6', exportedAt: new Date().toISOString(),
-    settings: state.settings, calibration: k.calibration,
-    drivers: state.drivers, races: state.races,
-    savedTracks: state.savedTracks,
-    track: state.track, startGate: state.startGate,
-    sectors: state.sectors,
-    engine: { totalMs: k.engine.totalMs, lastServiceMs: k.engine.lastServiceMs, serviceIntervalH: k.engine.serviceIntervalH }
-  };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(exportPayload(), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -34,26 +28,22 @@ function importAll(file) {
     try {
       const d = JSON.parse(reader.result);
       if (!await rcConfirm('Aktuelle Daten überschreiben?', 'Importieren', 'Importieren', true)) return;
-      const k = activeKart();
-      if (d.settings) Object.assign(state.settings, d.settings);
-      if (d.calibration) Object.assign(k.calibration, d.calibration);
-      if (Array.isArray(d.drivers)) state.drivers = d.drivers;
-      if (Array.isArray(d.races)) state.races = d.races;
-      if (Array.isArray(d.savedTracks)) state.savedTracks = d.savedTracks;
-      if (d.engine) {
-        k.engine.totalMs = Number(d.engine.totalMs) || 0;
-        k.engine.lastServiceMs = Number(d.engine.lastServiceMs) || 0;
-        if (d.engine.serviceIntervalH != null) k.engine.serviceIntervalH = Number(d.engine.serviceIntervalH) || 0;
-      }
-      saveData();
+      // Schreibt den Stand und sperrt weiteres Speichern bis zum Neuladen;
+      // loadData() uebernimmt danach Migration und Pausieren laufender Rennen.
+      importPayload(d);
       location.reload();
-    } catch (e) { rcAlert('Import fehlgeschlagen:\n' + e.message); }
+    } catch (e) {
+      const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
+      rcAlert('Import fehlgeschlagen:\n' + (quota
+        ? 'Die Sicherung ist zu groß für den lokalen Speicher.'
+        : (e && e.message ? e.message : e)));
+    }
   };
   reader.readAsText(file);
 }
 async function resetAll() {
   if (!await rcConfirm('Alle Daten unwiderruflich löschen?', 'Zurücksetzen', 'Löschen', true)) return;
-  localStorage.removeItem(SAVE_KEY);
+  clearSavedData();
   location.reload();
 }
 

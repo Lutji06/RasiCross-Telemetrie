@@ -16,11 +16,8 @@ import RasiKartBar from './kart-bar.js';
 import RasiKartRank from './kart-rank.js';
 import RasiKartRoster from './kart-roster.js';
 import RasiLapEngine from './lap-engine.js';
+import { esc } from './rasicross.js';
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g,
-      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
   function lap(ms) {
     return ms ? fmtMs(ms) : '--:--.---';
   }
@@ -102,21 +99,21 @@ import RasiLapEngine from './lap-engine.js';
       const _rssi = (k.connection.rssi != null) ? (k.connection.rssi + ' dBm') : '--';
       const _batt = (k.batt && k.batt.present) ? ' · ' + (k.batt.soc | 0) + '%' : '';
       const foot = stale
-        ? ('⚠ vor ' + Math.round(age / 1000) + ' s')
+        ? ('vor ' + Math.round(age / 1000) + ' s')
         : (_rssi + ' · ' + _hz + ' Hz' + _batt);
       // Phase 31: Positions-Badge + Gap. Phase 32: Gap·Int + Fastest-Lap-Markierung.
       const pe = posByMac[mac];
       const posBadge = pe ? '<span class="ko-pos">P' + pe.pos + '</span>' : '';
       const gapRow = pe ? '<div class="ko-gap">' + (hasTrack ? fmtGap(pe) : '--') + '</div>' : '';
       const isFL = !!(flHolder && flHolder.mac === mac);
-      const flBadge = isFL ? '<span class="ko-fl">⚡FL</span>' : '';
+      const flBadge = isFL ? '<span class="ko-fl">FL</span>' : '';
       const bestCls = 'ko-v' + (isFL ? ' ko-v-fl' : '');
       const isOvertake = !!(overtakeAtByMac[mac] && (now - overtakeAtByMac[mac] < OVERTAKE_MS));
       const cls = 'ko-card' + (mac === state.activeKartMac ? ' active' : '') + (stale ? ' stale' : '')
         + (isOvertake ? ' ko-overtake' : '');
-      return '<div class="' + cls + '" data-mac="' + mac + '" style="border-color:' + m.color + '">'
-        + '<div class="ko-head">' + posBadge + '<span class="ko-dot" style="background:' + m.color + '"></span>'
-        +   '<span class="ko-name" style="color:' + m.color + '">' + esc(m.name) + '</span>' + flBadge + '</div>'
+      return '<div class="' + cls + '" data-mac="' + esc(mac) + '">'
+        + '<div class="ko-head">' + posBadge + '<span class="ko-dot" style="background:' + esc(m.color) + '"></span>'
+        +   '<span class="ko-name">' + esc(m.name) + '</span>' + flBadge + '</div>'
         + '<div class="ko-big">'
         +   '<div class="ko-speed">' + speed + '<small>km/h</small></div>'
         // Phase 57: RPM-Zelle nur fuer Karts mit Sensor.

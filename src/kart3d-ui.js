@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — kart3d-ui.js  (3D-Viewer: GView-Toggle + Modell-Uploader, Phase 44)
-//  Herausgeloest aus rasicross.js (via app-init.js) — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (via app-init.js) (Phase 44).
 // ============================================================
 
 import RasiKart3D from './karts3d.js';

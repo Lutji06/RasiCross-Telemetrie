@@ -15,8 +15,8 @@ Detaillierte Aufbau-Anleitung fuer Sender (Kart-Seite) und Bridge (Boxen-Seite).
 | I²C SCL           | GPIO 22   | SCL          | IMU                                    |
 | I²C-Geraete VCC   | 3V3       | VCC          |                                        |
 | I²C-Geraete GND   | GND       | GND          |                                        |
-| GPS UART2 RX      | GPIO 16   | TX am GPS    | gekreuzt anschliessen!                 |
-| GPS UART2 TX      | GPIO 17   | RX am GPS    | gekreuzt anschliessen!                 |
+| GPS UART2 RX      | GPIO 17   | TX am GPS    | gekreuzt anschliessen!                 |
+| GPS UART2 TX      | GPIO 16   | RX am GPS    | gekreuzt anschliessen!                 |
 | GPS VCC           | 3V3       | VCC          | NEO-6M auch 5 V-tolerant               |
 | GPS GND           | GND       | GND          |                                        |
 | Status-LED        | GPIO 2    | (onboard)    | aus / blink / an                       |
@@ -50,8 +50,8 @@ Detaillierte Aufbau-Anleitung fuer Sender (Kart-Seite) und Bridge (Boxen-Seite).
                      │                                │
    ┌─────────────┐   │                                │
    │ GPS NEO-6M  │   │                                │
-   │  TX   ──────┼───┤ GPIO 16  (UART2 RX)  gekreuzt! │
-   │  RX   ──────┼───┤ GPIO 17  (UART2 TX)  gekreuzt! │
+   │  TX   ──────┼───┤ GPIO 17  (UART2 RX)  gekreuzt! │
+   │  RX   ──────┼───┤ GPIO 16  (UART2 TX)  gekreuzt! │
    │  VCC  ──────┼───┤ 3V3 (oder 5V, NEO-6M tolerant) │
    │  GND  ──────┼───┤ GND                            │
    └─────────────┘   │                                │

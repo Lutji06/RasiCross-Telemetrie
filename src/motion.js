@@ -174,7 +174,7 @@ function watchOverlays(getTrigger) {
       } else {
         dlg.style.transformOrigin = '50% 50%';
       }
-      set(dlg, 'scale', 0.92);
+      set(dlg, 'scale', 0.96);
       set(dlg, 'opacity', 0);
       // Die Deckkraft zuerst, das Aufraeumen an der laengeren scale-Feder:
       // ein reset() dazwischen naehme die noch laufende zweite Feder aus

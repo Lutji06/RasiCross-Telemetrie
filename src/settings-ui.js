@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — settings-ui.js  (Settings-UI, Phase 44)
-//  Herausgeloest aus rasicross.js — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (Phase 44).
 // ============================================================
 
 import { drawTrack } from './map-draw.js';
@@ -152,6 +152,7 @@ function initUpdateUi() {
     setText('updVersion', v.version || '--');
     if (v.guard === 'dev') setStatus('Updates: im Dev-Modus deaktiviert');
     else if (v.guard === 'portable') setStatus('Updates: Portable-Version aktualisiert sich nicht selbst');
+    else if (v.guard === 'mac-unsigned') setStatus('Updates: auf dem Mac bitte die neue Version von der Releases-Seite laden');
   }).catch(() => {});
   window.rasiUpdate.onStatus(s => {
     if (!s) return;
@@ -162,7 +163,7 @@ function initUpdateUi() {
     } else if (s.state === 'ready') {
       setStatus('Update ' + (s.version || '') + ' bereit — wird beim Beenden installiert');
       if (installBtn) installBtn.style.display = '';
-      rcToast('⬇ Update ' + (s.version || '') + ' bereit — Installation beim Beenden', 5000);
+      rcToast('Update ' + (s.version || '') + ' bereit — Installation beim Beenden', 5000);
     } else if (s.state === 'error') {
       setStatus('Update-Fehler: ' + (s.message || '?'));
     }
@@ -174,6 +175,7 @@ function initUpdateUi() {
     if (r && r.ok === false) {
       setStatus(r.reason === 'dev' ? 'Updates: im Dev-Modus deaktiviert'
         : r.reason === 'portable' ? 'Updates: Portable-Version aktualisiert sich nicht selbst'
+        : r.reason === 'mac-unsigned' ? 'Updates: auf dem Mac bitte die neue Version von der Releases-Seite laden'
         : 'Update-Fehler: ' + (r.message || r.reason || '?'));
     }
   };

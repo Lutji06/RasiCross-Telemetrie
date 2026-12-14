@@ -1,6 +1,6 @@
 # ============================================================
-#  RasiCross — imu_task.py  (MPU-6050 IMU, Phase 45)
-#  Herausgeloest aus sender.py — NUR bewegt, nicht geaendert.
+#  RasiCross — imu_task.py  (MPU-9250/MPU-6050 IMU, Phase 45)
+#  Herausgeloest aus sender.py (Phase 45).
 # ============================================================
 
 import utime
@@ -13,8 +13,13 @@ except ImportError:
 
 from config_store import Config, log
 
+# Grenzen fuer die per Funk angeforderte Kalibrierdauer (ms)
+CAL_MIN_MS = 200
+CAL_MAX_MS = 10000
+
+
 class IMU:
-    """MPU-6050 Beschleunigungs-Sensor. Liefert geglättete Gx, Gy.
+    """MPU-9250 / MPU-6050 (gleicher Treiber). Liefert geglättete Gx, Gy.
     Bei Init-Fehler oder fehlendem Modul werden 0.0 zurückgegeben.
 
     Kalibrierung: durch start_calibration() werden ueber duration_ms
@@ -94,8 +99,14 @@ class IMU:
         ruhig stehen. Dauert duration_ms Millisekunden non-blocking."""
         if not self._ok:
             return False
+        # Wert kommt per Funk: Unsinn (kein Zahlwert, negativ, riesig) darf
+        # weder die Hauptschleife werfen noch ticks_add ueberlaufen lassen.
+        try:
+            duration_ms = max(CAL_MIN_MS, min(CAL_MAX_MS, int(duration_ms)))
+        except (TypeError, ValueError, OverflowError):
+            return False
         self._cal_active = True
-        self._cal_until = utime.ticks_add(utime.ticks_ms(), int(duration_ms))
+        self._cal_until = utime.ticks_add(utime.ticks_ms(), duration_ms)
         self._cal_sum_x = 0.0
         self._cal_sum_y = 0.0
         self._cal_n     = 0

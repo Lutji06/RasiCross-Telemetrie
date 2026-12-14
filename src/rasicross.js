@@ -118,12 +118,11 @@ function bridgeSend(obj, onFail) {
     return true;
   } catch (e) { return false; }
 }
-window.rasiBridgeSend = bridgeSend;
 
 // ============================================================
 // 2. UTILITIES
 // ============================================================
-// fmtMs / fmtClock / fmtDelta moved to geo.js (loaded as a <script> before rasicross.js; also a CommonJS module for tests)
+// fmtMs / fmtClock / fmtDelta: geo.js
 function setText(id, val) { const e = $(id); if (e) e.textContent = val; }
 
 // Shared-ID fan-out — Live and Detail share several values (Speed, RPM, Lap, ...).
@@ -141,10 +140,10 @@ function setHtmlShared(key, html) {
 
 // traceDistanceM moved to geo.js
 
-// gpsDist / headingFromPoints / segmentsCross / crossingDirectionOk / lineEndpointsFromGate moved to geo.js
+// gpsDist / headingFromPoints / crossingDirectionOk / lineEndpointsFromGate: geo.js
 function logTime(ts = Date.now()) { return new Date(ts).toLocaleTimeString('de-DE'); }
 
-export { SAVE_KEY, state, activeKart, kartFor, rasiPersistForget, kartMetaFor, updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor, kartStatsFor, saveData, saveDataDebounced, loadData, migrateLegacyKartMeta } from './store.js';
+export { SAVE_KEY, state, activeKart, kartFor, rasiPersistForget, kartMetaFor, kartMetaPeek, updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor, kartStatsFor, saveData, saveDataDebounced, loadData, migrateLegacyKartMeta, exportPayload, importPayload, clearSavedData } from './store.js';
 
 // ============================================================
 // 4. CUSTOM DIALOGS
@@ -178,18 +177,33 @@ function _dialogIn(doc, title, msg, buttons) {
     setTimeout(() => { try { last.focus(); } catch (e) {} }, 50);
   });
 }
+// Das Haupt-Overlay zeigt immer nur einen Dialog. Oeffnet ein zweiter,
+// bevor der erste beantwortet ist, wird der erste wie "Abbrechen" beendet --
+// vorher blieb sein Promise fuer immer offen und der wartende Aufrufer hing.
+let _pendingDialog = null;
+function _takeOverlay(resolve, cancelValue) {
+  if (_pendingDialog) _pendingDialog.resolve(_pendingDialog.cancelValue);
+  const entry = { resolve, cancelValue };
+  _pendingDialog = entry;
+  return (value) => {
+    if (_pendingDialog === entry) _pendingDialog = null;
+    $('rcAlertOverlay').classList.remove('show');
+    resolve(value);
+  };
+}
 function rcAlert(msg, title = 'Hinweis', doc = null) {
   if (doc && doc !== document) {
     return _dialogIn(doc, title, msg, [{ cls: 'btn primary', label: 'OK', value: undefined }]);
   }
   return new Promise(resolve => {
+    const done = _takeOverlay(resolve, undefined);
     setText('rcAlertTitle', title);
     setText('rcAlertMsg', msg);
     const btns = $('rcAlertBtns');
     btns.innerHTML = '';
     const ok = document.createElement('button');
     ok.className = 'btn primary'; ok.textContent = 'OK';
-    ok.onclick = () => { $('rcAlertOverlay').classList.remove('show'); resolve(); };
+    ok.onclick = () => done(undefined);
     btns.appendChild(ok);
     $('rcAlertOverlay').classList.add('show');
     setTimeout(() => ok.focus(), 50);
@@ -203,15 +217,16 @@ function rcConfirm(msg, title = 'Bestätigung', confirmLabel = 'OK', danger = fa
     ]);
   }
   return new Promise(resolve => {
+    const done = _takeOverlay(resolve, false);
     setText('rcAlertTitle', title);
     setText('rcAlertMsg', msg);
     const btns = $('rcAlertBtns'); btns.innerHTML = '';
     const cancel = document.createElement('button');
     cancel.className = 'btn ghost'; cancel.textContent = 'Abbrechen';
-    cancel.onclick = () => { $('rcAlertOverlay').classList.remove('show'); resolve(false); };
+    cancel.onclick = () => done(false);
     const ok = document.createElement('button');
     ok.className = 'btn ' + (danger ? 'danger' : 'primary'); ok.textContent = confirmLabel;
-    ok.onclick = () => { $('rcAlertOverlay').classList.remove('show'); resolve(true); };
+    ok.onclick = () => done(true);
     btns.appendChild(cancel); btns.appendChild(ok);
     $('rcAlertOverlay').classList.add('show');
     setTimeout(() => ok.focus(), 50);
@@ -402,11 +417,6 @@ function formatBytes(b) {
 
 // (Sektion 20 "Init" -> app-init.js; G-View/Kart-Model-Glue -> kart3d-ui.js;
 //  DOMContentLoaded-IIFE/Sidebar-Spiegel -> ui-glue.js; alles Phase 44)
-
-// Interface-Marker: Kern-Helfer/State, die nur noch von den ausgelagerten
-// Modulen (Phase 22/23) genutzt werden -- verhindert no-unused-vars,
-// dokumentiert das API.
-void [css, dpr, elSize, esc, uid, setTextShared, setHtmlShared];
 
 // ESM-Export (Phase 42): Kern-API fuer die src/-Module (bisherige
 // appCoreGlobals aus eslint.config.js + Phase-42-Accessoren).

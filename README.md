@@ -94,7 +94,7 @@ Pinbelegung (Standard, im `Config`-Block änderbar):
 | Funktion | GPIO | Bemerkung |
 | --- | --- | --- |
 | Hall-Sensor | 4 | Input mit internem Pull-Up, Falling-IRQ |
-| GPS UART2 RX/TX | 16 / 17 | 9600 Baud, gekreuzt anschließen |
+| GPS UART2 RX/TX | 17 / 16 | 9600 Baud, gekreuzt anschließen (GPS-TX → GPIO 17) |
 | I²C SDA / SCL | 21 / 22 | MPU-9250 |
 | Status-LED | 2 | onboard (Kart und Bridge) |
 
@@ -206,7 +206,7 @@ Fahrer, Rennen mit allen Runden und Sektoren, Strecken und Karts speichert die A
 
 ### Karte, Charts, 3D
 
-- **Streckenkarte** mit OpenStreetMap-Hintergrund. Beim Speichern einer Strecke lädt die App die Kacheln in den lokalen Cache — danach funktioniert die Karte **offline**, ideal für eine Boxengasse ohne Empfang. Eigene Tile-URL möglich.
+- **Streckenkarte** mit OpenStreetMap-Hintergrund. Beim Speichern einer Strecke lädt die App die Kacheln in den lokalen Cache — danach funktioniert die Karte **offline**, ideal für eine Boxengasse ohne Empfang. Vom OpenStreetMap-Server lädt sie dabei höchstens 300 Kacheln je Strecke (dessen Nutzungsbedingungen verbieten Massen-Downloads; eine Kartstrecke braucht weit weniger). Eigene Tile-URL möglich.
 - **Ghost-Runde:** Die beste Runde läuft als blasse Linie mit Geisterpunkt live mit.
 - **Live-Charts** im Detail-Tab: Speed + Drehzahl auf gemeinsamer Zeitachse, G-Kräfte in drei Spuren, Gierrate als Sparkline.
 - **3D-Kart:** Umschalter am G-Meter zwischen 2D-Kreis und einem WebGL-Kart, das sich live neigt. Eigenes `.glb`/`.gltf`-Modell hochladbar. Ohne WebGL fällt die Ansicht still auf 2D zurück.
@@ -246,7 +246,7 @@ Viele Werte lassen sich **live aus der App** ändern, ohne neu zu flashen; der S
 | `WIFI_TX_POWER_DBM` | Sendeleistung | `20` (EU-Maximum) |
 | `WHEEL_CIRC_M` | Radumfang in m (0 = nur GPS-Speed) | `0` |
 | `GEAR_RATIO` | Wellenumdrehungen je Radumdrehung | `1.0` |
-| `BATT_ADC_PIN` | ADC1-Pin fürs Batterie-Monitoring (`None` = aus) | `34` |
+| `BATT_ADC_PIN` | ADC1-Pin fürs Batterie-Monitoring (`None` = aus; ohne verdrahteten Teiler sendet der Sender automatisch keine Akkuwerte) | `34` |
 | `BATT_CELLS` | LiPo-Zellen in Serie | `1` |
 
 </details>
@@ -263,6 +263,7 @@ Live änderbar: `send_ms`, `pulses_per_rev`, `wheel_circ_m`, `gear_ratio`, `batt
 | `HELLO_MS` | Hello-Takt: gerichtet an stumme Karts, dazu Pairing-Broadcast, solange ein Platz frei ist | `5000` |
 | `HELLO_QUIET_MS` | gerichtetes Hello nur, wenn das Kart so lange schweigt | `5000` |
 | `MAX_KARTS` | gleichzeitig verwaltete Karts | `4` |
+| `COMPACT_LINES` | Funk-Frame als Hex an die App durchreichen (siehe Datenprotokoll) | `True` |
 | `WATCHDOG_MS` | Hardware-Watchdog | `8000` |
 
 </details>
@@ -279,6 +280,14 @@ Live änderbar: `send_ms`, `pulses_per_rev`, `wheel_circ_m`, `gear_ratio`, `batt
 ## Datenprotokoll
 
 Auf der Funkstrecke fahren die Pakete binär; zwischen Bridge und App sind es UTF-8-JSON-Zeilen (eine pro Paket).
+
+Telemetrie reicht die Bridge kompakt durch — der 37-Byte-Funk-Frame als Hex, die App entpackt ihn (`src/frame.js`):
+
+```json
+{"f":"03d2049c0e…","m":"dead00000001","l":3,"b":49970,"r":-63}
+```
+
+`f` ist der Frame, `m` die Kart-MAC, `l` die Zahl verlorener Pakete, `b` der Zeitpunkt des Funkempfangs auf der Bridge-Uhr (ms; daraus rechnet die App die Zeitnahme), `r` der RSSI. Eine Zeile hat rund 140 Byte statt 440 — bei 115200 Baud passen so vier Karts durch die Leitung, ausgeschrieben waren es keine drei. Mit `COMPACT_LINES = False` in `bridge.py` schreibt die Bridge die Felder wieder aus (für eine App vor dieser Umstellung); die App liest beide Formen. Entpackt sieht ein Paket so aus:
 
 **Telemetrie (Kart → Bridge → App)**
 

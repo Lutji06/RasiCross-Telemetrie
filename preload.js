@@ -36,6 +36,15 @@ contextBridge.exposeInMainWorld("rasiUpdate", {
   onStatus: (cb) => { updateStatusCb = typeof cb === "function" ? cb : null; },
 });
 
+// Datenspeicher als Datei im Nutzerprofil. Bewusst synchron: gespeichert
+// wird auch im beforeunload und beim Beenden -- ein asynchroner Aufruf
+// kaeme dort nicht mehr sicher an.
+contextBridge.exposeInMainWorld("rasiStore", {
+  load:  ()     => ipcRenderer.sendSync("rasi-store:load"),
+  save:  (json) => ipcRenderer.sendSync("rasi-store:save", String(json)),
+  clear: ()     => ipcRenderer.sendSync("rasi-store:clear"),
+});
+
 contextBridge.exposeInMainWorld("rasiPower", {
   // Display-Standby unterdruecken solange die Pit Wall offen ist
   keepAwake: (on) => ipcRenderer.invoke("rasi-power:keepAwake", !!on),

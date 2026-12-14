@@ -95,7 +95,7 @@ function _markup() {
     +     '<button class="btn ghost" id="resetImuBtn" style="flex:0 0 auto">Zurücksetzen</button>'
     +     '<button class="btn ghost" id="zeroRollBtn" style="flex:0 0 auto" title="Aktuellen Rollwinkel als 0 setzen — Mäher dazu auf ebener Fläche abstellen">Roll nullen</button>'
     +   '</div>'
-    +   '<div style="font-size:11px;color:var(--mut);margin:0 0 4px">⚠ Nullen nur auf <b>ebener Fläche</b> — am Hang genullt wäre jede spätere Messung um die Hangneigung verschoben.</div>'
+    +   '<div style="font-size:11px;color:var(--mut);margin:0 0 4px">Nullen nur auf <b>ebener Fläche</b> — am Hang genullt wäre jede spätere Messung um die Hangneigung verschoben.</div>'
     +   '<p id="kartCalHint" style="font-family:var(--mono);font-size:11px;color:var(--mut);margin-top:6px;min-height:14px"></p>'
     + '</section>'
     + '<section class="settings-group active" id="kartEspPanel" style="margin-top:14px">'
@@ -105,8 +105,8 @@ function _markup() {
     +   '<p class="settings-block-note">Werte unten gehen erst per „An ESP32 senden" an den Kart und wirken dann sofort.</p>'
     +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Sende-Intervall</span><span class="settings-row-desc">Telemetrie-Rate des Senders (ms)</span></div><input type="number" id="espSendMs" value="80" min="20" max="500"></div>'
     +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Pulses per Revolution</span><span class="settings-row-desc">Sensor-Pulse pro Wellenumdrehung</span></div><input type="number" id="espPulses" value="1" min="1" max="32"></div>'
-    +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Radumfang</span><span class="settings-row-desc">Meter pro Radumdrehung (0 = nur GPS)</span></div><input type="number" id="espWheelCirc" value="0" min="0" step="0.001"></div>'
-    +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Übersetzung Welle:Rad</span><span class="settings-row-desc">Getriebeverhältnis (1 = 1:1)</span></div><input type="number" id="espGearRatio" value="1" min="0.01" step="0.01"></div>'
+    +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Radumfang</span><span class="settings-row-desc">Meter pro Radumdrehung (0 = nur GPS)</span></div><input type="number" id="espWheelCirc" value="0" min="0" max="10" step="0.001"></div>'
+    +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Übersetzung Welle:Rad</span><span class="settings-row-desc">Getriebeverhältnis (1 = 1:1)</span></div><input type="number" id="espGearRatio" value="1" min="0.01" max="100" step="0.01"></div>'
     +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Akkuzellen in Reihe</span><span class="settings-row-desc">Anzahl LiPo-Zellen (cells in series)</span></div><input type="number" id="espBattCells" value="1" min="1" max="14"></div>'
     +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Akku Warn-Schwelle</span><span class="settings-row-desc">Warnung ab dieser Spannung pro Zelle (V)</span></div><input type="number" id="espBattWarnV" value="3.5" min="2.5" max="4.4" step="0.05"></div>'
     +   '<div class="settings-row"><div class="settings-row-label"><span class="settings-row-name">Akku Kritisch-Schwelle</span><span class="settings-row-desc">Kritisch ab dieser Spannung pro Zelle (V)</span></div><input type="number" id="espBattCritV" value="3.3" min="2.0" max="4.4" step="0.05"></div>'
@@ -158,7 +158,7 @@ function openKartSettings(mac) {
   // Styles des Hauptfensters klonen: im Build haengt das App-CSS als
   // Vite-<link rel="stylesheet"> im Head (seit Phase 49, relativer href --
   // das about:blank-Kind erbt die Base-URL des Openers), im Dev-Modus als
-  // von Vite injizierte <style>-Knoten; Fonts-<link> ist absolut.
+  // von Vite injizierte <style>-Knoten; die Schriften stecken im selben CSS.
   document.querySelectorAll('style, link[rel="stylesheet"]').forEach((n) => {
     doc.head.appendChild(doc.importNode(n, true));
   });
@@ -237,20 +237,35 @@ function _bindHandlers(r) {
     try {
       _sendTo(r.mac, { type: 'imu_calibrate', action: 'auto', duration_ms: 2000 });
     } catch (e) { console.warn('imu_calibrate send:', e); }
-    // Client-seitig: 2 Sekunden lang Samples des Fenster-Karts mitteln
+    // Parallel 2 Sekunden lang Samples des Fenster-Karts mitteln. Ob sie
+    // gebraucht werden, entscheidet sich am Ende: Meldet der Sender in dieser
+    // Zeit imu_cal=1, kalibriert er selbst und zieht den Offset schon vor dem
+    // Funk ab. Dann muss der App-Offset 0 sein -- vorher zogen App UND Sender
+    // ihn ab, und die G-Werte lagen nach dem ersten Nullen um den ganzen
+    // Offset daneben. Ohne Sender-Kalibrierung (alte Firmware, Demo, Downlink
+    // tot) nullt wie bisher die App.
     const samples = [];
+    let fwCal = false;
     const start = Date.now();
     const duration = 2000;
     const tick = setInterval(() => {
       const elapsed = Date.now() - start;
       const k = _liveKart(r.mac);
-      if (k) samples.push({ x: k.raw.gx || 0, y: k.raw.gy || 0 });
+      if (k) {
+        samples.push({ x: k.raw.gx || 0, y: k.raw.gy || 0 });
+        if (k.diag && k.diag.imuCal === 1) fwCal = true;
+      }
       const remain = Math.max(0, duration - elapsed) / 1000;
       btn.textContent = `Kart still halten… ${remain.toFixed(1)}s`;
       if (elapsed >= duration) {
         clearInterval(tick);
         const k2 = _liveKart(r.mac);
-        if (k2 && samples.length >= 5) {
+        if (k2 && fwCal) {
+          k2.calibration.gxZero = 0;
+          k2.calibration.gyZero = 0;
+          saveData();
+          rcToast('Nullpunkt im Kart gesetzt');
+        } else if (k2 && samples.length >= 5) {
           const avgX = samples.reduce((s, p) => s + p.x, 0) / samples.length;
           const avgY = samples.reduce((s, p) => s + p.y, 0) / samples.length;
           k2.calibration.gxZero = avgX;
@@ -296,7 +311,7 @@ function _bindHandlers(r) {
     e.lastServiceMs = e.totalMs;
     if ('_warned' in e) e._warned = false;
     saveData();
-    rcToast('🔧 Wartung vermerkt');
+    rcToast('Wartung vermerkt');
     renderKartsTab();
     _refreshWin(r);
   };
@@ -331,7 +346,17 @@ function _bindHandlers(r) {
   if (_el(r, 'espSendBtn')) _el(r, 'espSendBtn').onclick = () => {
     const k = _liveKart(r.mac);
     const doc = r.doc;
-    const num = (id) => Number(doc.getElementById(id).value);
+    // Auf min/max des Feldes begrenzen: der Browser erzwingt die Grenzen
+    // beim Tippen nicht, und die Firmware klemmt teils weiter (z. B.
+    // Sende-Intervall bis 5000 ms statt der 500 ms im Formular).
+    const num = (id) => {
+      const el = doc.getElementById(id);
+      let v = Number(el.value);
+      if (!isFinite(v)) return NaN;
+      if (el.min !== '' && isFinite(Number(el.min))) v = Math.max(Number(el.min), v);
+      if (el.max !== '' && isFinite(Number(el.max))) v = Math.min(Number(el.max), v);
+      return v;
+    };
     // Phase 70: gerundet -- lange Dezimalzahlen sprengten das 250-B-Limit.
     const cfg = EspPayload.roundEspConfig({
       type: 'config',
@@ -359,20 +384,20 @@ function _bindHandlers(r) {
       const ok = _sendTo(r.mac, cfg, (grund) => {
         clearTimeout(r.ackTimer);
         const el = _el(r, 'espSendStatus');
-        if (el) el.textContent = '✗ Nicht an die Bridge geschickt (' + grund + ')';
+        if (el) el.textContent = 'Nicht an die Bridge geschickt (' + grund + ')';
       });
       if (!ok) {
-        if (stEl) stEl.textContent = '✗ Nicht an die Bridge geschickt — USB-Verbindung prüfen';
+        if (stEl) stEl.textContent = 'Nicht an die Bridge geschickt — USB-Verbindung prüfen';
         return;
       }
-      if (stEl) stEl.textContent = '✓ Gesendet — warte auf Bestätigung…';
+      if (stEl) stEl.textContent = 'Gesendet — warte auf Bestätigung…';
       clearTimeout(r.ackTimer);
       r.ackTimer = setTimeout(() => {
         const el = _el(r, 'espSendStatus');
-        if (el) el.textContent = '⚠ Keine Bestätigung vom Kart — Funkverbindung prüfen';
+        if (el) el.textContent = 'Keine Bestätigung vom Kart — Funkverbindung prüfen';
       }, 3000);
     } catch (e) {
-      if (stEl) stEl.textContent = '✗ Fehler';
+      if (stEl) stEl.textContent = 'Fehler';
     }
   };
 }
@@ -451,7 +476,7 @@ function _renderService(r, typing) {
   const due = RasiEngine.serviceDue(e.totalMs, e.lastServiceMs, e.serviceIntervalH);
   if (grid) grid.innerHTML = '<div class="dstat"><span>Motorlaufzeit</span><b>' + RasiEngine.hoursText(e.totalMs) + '</b></div>'
     + '<div class="dstat"><span>Seit Wartung</span><b>' + RasiEngine.hoursText(RasiEngine.sinceServiceMs(e.totalMs, e.lastServiceMs)) + '</b></div>'
-    + (due ? '<div class="dstat"><span>Status</span><b class="kc-warn">🔧 fällig</b></div>' : '');
+    + (due ? '<div class="dstat"><span>Status</span><b class="kc-warn">fällig</b></div>' : '');
   const ivEl = _el(r, 'kartServiceInterval');
   if (ivEl) {
     ivEl.disabled = false;

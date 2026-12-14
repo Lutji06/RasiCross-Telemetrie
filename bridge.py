@@ -69,6 +69,12 @@ class Config:
     # Multi-Kart
     MAX_KARTS         = 4       # max gleichzeitig verwaltete Karts
 
+    # USB-Ausgabe: True = Funk-Frame als Hex durchreichen (~140 B je Paket).
+    # False = alte, ausgeschriebene JSON-Zeile (~440 B) -- nur fuer eine App
+    # vor der Kompakt-Zeile. Bei 115200 Baud passen ausgeschrieben keine
+    # drei Karts mehr durch die Leitung (5,5 kB/s je Kart von 11,5 kB/s).
+    COMPACT_LINES     = True
+
     # Status-LED
     LED_ENABLED       = True
     LED_PIN           = 2
@@ -157,11 +163,19 @@ class Stats:
 
     def on_packet(self, data):
         """Wird mit dem geparsten Paket aufgerufen. Aktualisiert Statistiken."""
+        rssi = None
+        if "rssi" in data:
+            try: rssi = int(data["rssi"])
+            except (TypeError, ValueError): pass
+        self.count(data.get("seq"), rssi)
+
+    def count(self, seq, rssi=None):
+        """Ein Paket zaehlen: Verlust ueber die Sequenznummer, letzter RSSI.
+        Eigener Einstieg, damit die Kompakt-Zeile kein dict braucht."""
         self.rx_count += 1
         self.last_packet_at = utime.ticks_ms()
 
         # Verlustrate über Sequenznummer
-        seq = data.get("seq")
         if seq is not None:
             try:
                 seq = int(seq)
@@ -176,9 +190,8 @@ class Stats:
                 pass
 
         # RSSI des letzten Pakets (speist bridge_status)
-        if "rssi" in data:
-            try: self.last_rssi = int(data["rssi"])
-            except (TypeError, ValueError): pass
+        if rssi is not None:
+            self.last_rssi = rssi
 
     def tick(self):
         """Einmal pro Sekunde aufrufen, aktualisiert Pakete/s."""
@@ -237,7 +250,7 @@ class StatusLED:
 # ── Bridge ────────────────────────────────────────────────────────────────
 
 class Bridge:
-    """Das Hauptobjekt — hält ESP-NOW, USB-IO, Statistik und Display zusammen."""
+    """Das Hauptobjekt — hält ESP-NOW, USB-IO, Statistik und Status-LED zusammen."""
 
     def __init__(self):
         # WLAN init (Station-Mode für ESP-NOW)
@@ -397,21 +410,28 @@ class Bridge:
     # ── Empfangen ─────────────────────────────────────────────────────────
 
     def _handle_packet(self, host, msg):
-        # Peer-Lernen (Routing/RSSI); Stats-Zuordnung erfolgt nach dem Parsen.
-        if host:
-            self._add_peer(host)
-
         # Binaer-Frame (D1)? Erstes Byte == FRAME_VER und exakte Laenge.
         # JSON beginnt immer mit '{' (0x7B != 1) -> keine Kollision.
-        # Alter Sender / Steuer-Echo (JSON) bleibt weiter lesbar
-        # (Flash-Fenster / Rollback-Gnade).
-        if msg and msg[0] == frame.FRAME_VER and len(msg) == frame.SIZE:
+        # Steuer-Echo vom Kart (config_ack, JSON) bleibt weiter lesbar.
+        is_frame = bool(msg) and msg[0] == frame.FRAME_VER and len(msg) == frame.SIZE
+
+        # Nur ein Telemetrie-Frame macht einen Absender zum Kart. JSON von
+        # unbekannten Absendern (das bridge_hello einer zweiten RasiCross-
+        # Bridge, fremde ESP-NOW-Geraete auf Kanal 1) wird verworfen -- frueher
+        # belegte es dauerhaft einen der Kart-Plaetze im NVS und erschien in
+        # der App als Geister-Kart. Ein echtes Kart schickt JSON (config_ack)
+        # erst, nachdem es Frames gesendet hat und damit bekannt ist.
+        if host and not is_frame and host not in self.karts:
+            return
+
+        data = None
+        if is_frame and not Config.COMPACT_LINES:
             data = frame.unpack(msg)
             if "_err" in data:
                 jprint({"type": "bridge_error",
                         "error": "frame_" + data["_err"]})
                 return
-        else:
+        elif not is_frame:
             try:
                 data = ujson.loads(msg)
             except Exception:
@@ -432,20 +452,27 @@ class Bridge:
                 })
                 return
 
-        # RSSI aus ESP-NOW peers_table holen (Empfangsstaerke des Pakets).
+        # RSSI und Empfangszeit aus der ESP-NOW peers_table holen.
         # peers_table ist ein dict {mac_bytes: [rssi_int, time_ms]}.
         # Wird nur in MicroPython 1.21+ unterstuetzt — Fallback macht nix.
+        # time_ms ist der Moment des Funkempfangs. ticks_ms() hier waere der
+        # Moment der Verarbeitung -- der haengt hinterher, sobald die
+        # USB-Ausgabe staut, und die App rechnet die Zeitnahme aus dem Stempel.
         rssi = None
+        rx_ms = utime.ticks_ms()
         if host:
             try:
                 pt = self.esp.peers_table
                 entry = pt.get(host) if pt else None
                 if entry and len(entry) >= 1:
                     rssi = int(entry[0])
+                if entry and len(entry) >= 2:
+                    t = int(entry[1])
+                    # Nur glaubwuerdige Stempel: gleiche Uhr, hoechstens 2 s alt.
+                    if 0 <= utime.ticks_diff(rx_ms, t) < 2000:
+                        rx_ms = t
             except Exception:
                 pass
-        if rssi is not None:
-            data["rssi"] = rssi
 
         # Stats pro Kart-MAC fuehren + Peer-Liste persistieren
         if host:
@@ -457,6 +484,11 @@ class Bridge:
             jprint({"type": "bridge_info", "info": "kart_limit",
                     "max": Config.MAX_KARTS})
             return
+        # Peer-Lernen (Routing fuer Steuerpakete) erst fuer angenommene Karts:
+        # die ESP-NOW-Peer-Tabelle ist klein, fremde oder ueberzaehlige
+        # Absender duerfen sie nicht fuellen.
+        if host:
+            self._add_peer(host)
         # Erst NACH der Limit-Pruefung: ein ueber MAX_KARTS hinaus
         # abgewiesenes Kart darf nicht "zuletzt gehoert" werden. Sonst zeigte
         # bridge_status.kart_mac auf ein Kart, das die Bridge gar nicht fuehrt
@@ -464,13 +496,31 @@ class Bridge:
         # Steuerpakete ohne target_mac genau dorthin.
         if host:
             self.kart_host = host          # zuletzt gehoert (Legacy-Felder)
+
+        if data is None:
+            # Kompakt-Zeile: der Frame geht als Hex durch, die App entpackt
+            # ihn (src/frame.js). f=Frame, m=Kart-MAC, l=lost, b=Empfangszeit
+            # (Bridge-Uhr, ms), r=RSSI. Von Hand gebaut: ujson.dumps setzt
+            # Leerzeichen, und das dict samt frame.unpack kostet hier bei
+            # 50 Paketen/s spuerbar Zeit.
+            st.count(msg[1] | (msg[2] << 8), rssi)
+            line = '{"f":"%s","m":"%s","l":%d,"b":%d' % (
+                ubinascii.hexlify(msg).decode(),
+                ubinascii.hexlify(host).decode(), st.lost, rx_ms)
+            if rssi is not None:
+                line += ',"r":%d' % rssi
+            print(line + "}")
+            return
+
+        if rssi is not None:
+            data["rssi"] = rssi
         st.on_packet(data)
 
         # Metadaten an Dashboard anreichern
         data["source"]    = "espnow_usb"
         data["rx_count"]  = st.rx_count
         data["lost"]      = st.lost
-        data["bridge_ms"] = utime.ticks_ms()
+        data["bridge_ms"] = rx_ms
         if host:
             data["from_mac"] = ubinascii.hexlify(host, ":").decode()
 

@@ -6,7 +6,7 @@
 //  Clicking sets state.activeKartMac. Browser-only (uses document).
 // ============================================================
 // ESM (Phase 42): explizite Imports; window.rasiSerial bleibt Preload-API.
-import { kartMetaFor } from './rasicross.js';
+import { kartMetaFor, esc } from './rasicross.js';
 import { setLivePage } from './live-ui.js';
 
   // Signatur-Wrapper (state wird seit Phase 46 ignoriert): pit-wall.js,
@@ -67,7 +67,7 @@ import { setLivePage } from './live-ui.js';
       const ovBtn = document.createElement('button');
       ovBtn.type = 'button';
       ovBtn.className = 'kart-overview-btn' + (state.liveView === 'overview' ? ' active' : '');
-      ovBtn.innerHTML = '⊞ Übersicht';
+      ovBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Übersicht';
       ovBtn.onclick = () => { setLivePage(0); };
       el.appendChild(ovBtn);
     }
@@ -82,15 +82,14 @@ import { setLivePage } from './live-ui.js';
       // Uebersichtsseite gibt es dort nicht.
       let cls = 'kart-chip' + (mac === state.activeKartMac
         && (!isLive || state.liveView !== 'overview') ? ' active' : '');
-      chip.style.borderColor = m.color;
       const age = k.connection.lastPacketAt ? (Date.now() - k.connection.lastPacketAt) : 99999;
       const rssi = (k.connection.rssi != null) ? (k.connection.rssi + 'dBm') : '--';
       const hz = (state._kartHz && state._kartHz[mac] != null) ? state._kartHz[mac] : '--';
       if (age > 2000) cls += ' stale';
       chip.className = cls;
       chip.title = mac;
-      chip.innerHTML = '<button type="button" class="kart-chip-main" data-mac="' + mac + '">'
-        + '<b style="color:' + m.color + '">' + escHtml(m.name) + '</b>'
+      chip.innerHTML = '<button type="button" class="kart-chip-main" data-mac="' + esc(mac) + '">'
+        + '<i class="kart-dot" style="background:' + esc(m.color) + '"></i><b>' + esc(m.name) + '</b>'
         + ' <span>' + hz + 'Hz</span> <span>' + rssi + '</span>'
         + (k.batt && k.batt.present ? ' <span>' + (k.batt.soc | 0) + '%</span>' : '')
         + '</button>';
@@ -111,11 +110,6 @@ import { setLivePage } from './live-ui.js';
       // geworfen (Phase 67).
       if (_re) _re.focus({ preventScroll: true });
     }
-  }
-
-  function escHtml(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g,
-      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
   // ESM-Export (Phase 42): Default-Objekt = bisheriges window.RasiKartBar

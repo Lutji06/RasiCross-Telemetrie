@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — ui-glue.js  (Sidebar-Layout-Spiegel + Tab-Titel, Phase 44)
-//  Herausgeloest aus rasicross.js (via app-init.js) — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (via app-init.js) (Phase 44).
 //  Laeuft als Seiteneffekt beim Import — app.js importiert NACH app-init.js
 //  (entspricht der bisherigen Position nach dem init()-Aufruf).
 // ============================================================
@@ -18,18 +18,9 @@ import { rcAudio } from './rasicross.js';
   setInterval(()=>{
     try{
       // Pit-Wall (das Original updated nur wenn .show-Klasse, das ist OK)
-      // Footer / Hz-Pill / Total km
+      // Hz-Pill (die Gesamt-km im Footer setzt renderTotalHero direkt)
       // Phase 56: #connHz ist entfallen -- Hz direkt aus dem State spiegeln.
       txt('hzText', String(state._lastHz || 0));
-      const tk = $$('totalDistance');
-      if (tk) {
-        // Einheit aus dem <small>-Element der Hero-Kachel mitnehmen,
-        // sonst wechselt der Footer flickrig zwischen "750 km" (falsch)
-        // und "750 m" (richtig), weil der Hero in m anzeigt < 1 km.
-        const numMatch = (tk.textContent || '').match(/[\d.,]+/);
-        const unit = tk.querySelector('small')?.textContent?.trim() || 'km';
-        if (numMatch) txt('footerKm', numMatch[0] + ' ' + unit);
-      }
       // Fahrername im Haupt-Layout spiegeln. Die pw*-Felder gehoeren
       // allein updatePitWall() (pit-wall.js) -- der fruehere Spiegel hier
       // ueberschrieb sekuendlich Lap-Hold, Rundenziel und Status-Farbe
@@ -67,11 +58,11 @@ import { rcAudio } from './rasicross.js';
         const s2 = sb[0], s3 = sb[1];
         const s2el = $$('sectorStatus2'), s3el = $$('sectorStatus3');
         if (s2el) {
-          s2el.textContent = s2 ? '✓ gesetzt' : 'nicht gesetzt';
+          s2el.textContent = s2 ? 'gesetzt' : 'nicht gesetzt';
           s2el.style.color = s2 ? 'var(--blue)' : 'var(--mut)';
         }
         if (s3el) {
-          s3el.textContent = s3 ? '✓ gesetzt' : 'nicht gesetzt';
+          s3el.textContent = s3 ? 'gesetzt' : 'nicht gesetzt';
           s3el.style.color = s3 ? 'var(--orange)' : 'var(--mut)';
         }
         // Gate
@@ -107,10 +98,12 @@ import { rcAudio } from './rasicross.js';
         // GPS Bar Fill (statusGpsDot ist jetzt eine Bar, kein Dot)
         const gpsBar = $$('statusGpsDot');
         if (gpsBar) {
-          const hasFix = activeKart().gps?.lat != null;
+          // Fix UND frische Position -- das Kart-Objekt kennt kein gps.lat;
+          // der Balken stand dadurch immer auf "kein Fix".
+          const g = activeKart().gps || {};
+          const hasFix = !!g.fix && !!g.lastAt && (Date.now() - g.lastAt) < 3000;
           gpsBar.style.width = hasFix ? '100%' : '30%';
           gpsBar.style.background = hasFix ? 'var(--green)' : 'var(--orange)';
-          gpsBar.style.boxShadow = '0 0 8px ' + (hasFix ? 'var(--green-glow)' : 'var(--orange-glow)');
         }
       }
     }catch(e){}

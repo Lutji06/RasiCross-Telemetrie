@@ -143,6 +143,19 @@ class RpmEmaStep(unittest.TestCase):
         self.assertEqual(calc.rpm_ema_step(100.0, 200.0, 'x'), 100.0)
 
 
+class BatteryConnected(unittest.TestCase):
+    def test_akku_dran(self):
+        self.assertTrue(calc.battery_connected(3.7))
+        self.assertTrue(calc.battery_connected(2.5))
+
+    def test_offener_pin_oder_unsinn(self):
+        self.assertFalse(calc.battery_connected(0.0))
+        self.assertFalse(calc.battery_connected(0.4))
+        self.assertFalse(calc.battery_connected(None))
+        self.assertFalse(calc.battery_connected('x'))
+        self.assertFalse(calc.battery_connected(float('nan')))
+
+
 class BatteryPackV(unittest.TestCase):
     def test_normal(self):
         self.assertAlmostEqual(calc.battery_pack_v(1.0, 11.0, 1.0), 11.0, places=6)

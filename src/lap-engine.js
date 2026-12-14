@@ -108,7 +108,9 @@
       valid: (o.now - o.lapStart) >= (o.minLapMs || 0),
     };
     part.laps.push(lap);
-    var isBest = part.bestLapMs == null || lap.timeMs < part.bestLapMs;
+    // Nur gueltige Runden koennen Bestzeit werden (sonst wurde eine zu
+    // kurze Runde zur schnellsten -- Fastest-Lap-Markierung, Delta-Referenz).
+    var isBest = lap.valid && (part.bestLapMs == null || lap.timeMs < part.bestLapMs);
     if (isBest) { part.bestLapMs = lap.timeMs; part.bestLapNum = lap.number; }
     return { lap: lap, isBest: isBest };
   }
@@ -163,10 +165,6 @@
                  intervalLapGap: intervalLapGap, distIntM: distIntM });
     }
     return out;
-  }
-
-  function leaderReachedTarget(ranked, targetLaps) {
-    return !!(ranked && ranked.length && ranked[0].laps >= targetLaps);
   }
 
   // Phase 32: Teilnehmer mit der absolut schnellsten gueltigen Runde im Rennen.
@@ -269,7 +267,6 @@
     commitLap: commitLap,
     sectorBestUpdate: sectorBestUpdate,
     rankParticipants: rankParticipants,
-    leaderReachedTarget: leaderReachedTarget,
     fastestLapHolder: fastestLapHolder,
     positionGains: positionGains,
     applyDriverChange: applyDriverChange,

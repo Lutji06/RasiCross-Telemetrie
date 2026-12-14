@@ -6,7 +6,7 @@ const approx = (a, b, tol = 1e-3) => assert.ok(Math.abs(a - b) <= tol, `${a} != 
 
 test('module exports all 12 helpers', () => {
   for (const name of ['fmtMs','fmtClock','fmtDelta','traceDistanceM','gpsDist',
-                       'headingFromPoints','segmentsCross','crossingDirectionOk',
+                       'headingFromPoints','crossingDirectionOk',
                        'lineEndpointsFromGate','declutterLabels',
                        'trackProgressM','lapProgressM']) {
     assert.equal(typeof geo[name], 'function', `missing ${name}`);
@@ -37,19 +37,20 @@ test('headingFromPoints (degrees, 0=north, cw)', () => {
   assert.equal(geo.headingFromPoints({lat:0,lon:0}, {lat:0,lon:-1}), 270);
 });
 
-test('segmentsCross', () => {
+test('segmentCrossFraction: Kreuzt / kreuzt nicht / Grenzfaelle', () => {
+  const crosses = (a1, a2, b1, b2) => geo.segmentCrossFraction(a1, a2, b1, b2) != null;
   const a1={lat:0,lon:-1}, a2={lat:0,lon:1}, b1={lat:-1,lon:0}, b2={lat:1,lon:0};
-  assert.equal(geo.segmentsCross(a1,a2,b1,b2), true);
-  assert.equal(geo.segmentsCross({lat:0,lon:0},{lat:0,lon:1},
-                                  {lat:1,lon:0},{lat:1,lon:1}), false);
-  assert.equal(geo.segmentsCross({lat:0,lon:0},{lat:0,lon:0.4},
-                                  {lat:-1,lon:0.6},{lat:1,lon:0.6}), false);
+  assert.equal(crosses(a1,a2,b1,b2), true);
+  assert.equal(crosses({lat:0,lon:0},{lat:0,lon:1},
+                       {lat:1,lon:0},{lat:1,lon:1}), false);
+  assert.equal(crosses({lat:0,lon:0},{lat:0,lon:0.4},
+                       {lat:-1,lon:0.6},{lat:1,lon:0.6}), false);
   // touching endpoint (t=1,u=0) is inclusive → true (pinned current behavior)
-  assert.equal(geo.segmentsCross({lat:0,lon:0},{lat:0,lon:1},
-                                  {lat:0,lon:1},{lat:1,lon:1}), true);
+  assert.equal(crosses({lat:0,lon:0},{lat:0,lon:1},
+                       {lat:0,lon:1},{lat:1,lon:1}), true);
   // collinear overlapping segments → d≈0 short-circuit → false (pinned)
-  assert.equal(geo.segmentsCross({lat:0,lon:0},{lat:0,lon:2},
-                                  {lat:0,lon:1},{lat:0,lon:3}), false);
+  assert.equal(crosses({lat:0,lon:0},{lat:0,lon:2},
+                       {lat:0,lon:1},{lat:0,lon:3}), false);
 });
 
 test('crossingDirectionOk', () => {
@@ -235,10 +236,6 @@ test('segmentCrossFraction liefert den Anteil des Weges bis zur Linie', () => {
   approx(geo.segmentCrossFraction({ lat: 0, lon: -3 }, { lat: 0, lon: 1 }, b1, b2), 0.75, 1e-9);
   assert.equal(geo.segmentCrossFraction({ lat: 0, lon: 1 }, { lat: 0, lon: 2 }, b1, b2), null);
   assert.equal(geo.segmentCrossFraction({ lat: 5, lon: -1 }, { lat: 5, lon: 1 }, b1, b2), null);
-  // gleiche Entscheidung wie segmentsCross
-  for (const [a1, a2] of [[{ lat: 0, lon: -1 }, { lat: 0, lon: 1 }], [{ lat: 0, lon: 1 }, { lat: 0, lon: 2 }]]) {
-    assert.equal(geo.segmentCrossFraction(a1, a2, b1, b2) != null, geo.segmentsCross(a1, a2, b1, b2));
-  }
 });
 
 test('crossingTimeMs interpoliert zwischen den beiden GPS-Punkten', () => {
@@ -249,6 +246,10 @@ test('crossingTimeMs interpoliert zwischen den beiden GPS-Punkten', () => {
   // GPS langsamer als die Pakete: A kam bei 1000 und wiederholt bei 1083,
   // B bei 1166 -> gerechnet wird ab dem ERSTEN Auftreten von A
   assert.equal(geo.crossingTimeMs(0.5, 1166, 1000, 1083), 1083);
+  // 1-Hz-GPS (Module ohne 5-Hz-Umstellung): A bei 1000, B ~1 s spaeter
+  // -> die Durchfahrt liegt mitten in dieser Sekunde, nicht im letzten
+  // 80-ms-Paketfenster davor.
+  assert.equal(geo.crossingTimeMs(0.5, 2040, 1000, 1960), 1520);
 });
 
 test('crossingTimeMs: stehendes Kart oder GPS-Luecke -> nur das letzte Paket-Intervall', () => {

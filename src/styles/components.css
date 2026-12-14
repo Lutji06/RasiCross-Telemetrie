@@ -2,51 +2,45 @@
    BUTTONS
    ============================================================ */
 .btn{
-  padding:var(--sp-10) var(--sp-14);border-radius:var(--r-md);
+  padding:var(--sp-10) var(--sp-16);border-radius:var(--r-sm);
   background:var(--soft);border:1px solid var(--bor);
   color:var(--tx);font-family:var(--sans);
-  font-size:var(--fs-13);font-weight:600;
-  letter-spacing:-.005em;
-  cursor:pointer;transition:var(--t);
+  font-size:var(--fs-13);font-weight:500;
+  cursor:pointer;transition:var(--t-props);
   display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-8);
   white-space:nowrap;
   line-height:1;
 }
 .btn:hover:not(:disabled){
   background:var(--soft2);border-color:var(--bor2);
-  transform:translateY(-1px);
-  box-shadow:var(--sh-sm);
 }
 /* Phase 62: Druck quittiert auf pointerdown, nicht erst beim Loslassen.
    Die Skalierung faehrt motion.js; hier bleibt nur, was CSS besser kann. */
 .btn.is-pressed:not(:disabled){box-shadow:none;transform:none}
 .btn:disabled{opacity:.4;cursor:not-allowed}
-.btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
+/* Unslop: EIN gefuellter Knopf pro Bereich -- der Akzent. Gefahr und Demo
+   sind leise Konturknoepfe; die Signalfarbe steht in der Schrift und fuellt
+   erst beim Hover (Gefahr), damit "Ende" nicht neben "Pause" schreit. */
 .btn.primary{
   background:var(--pr);color:var(--on-pr);
   border-color:var(--pr);
-  font-weight:700;
-  box-shadow:var(--glow-lg) var(--pr-glow);
+  font-weight:600;
 }
 .btn.primary:hover:not(:disabled){
-  background:var(--pr-hover);
-  box-shadow:var(--glow-lg) var(--pr-glow);
-}
-.btn.good{
-  background:var(--green);color:var(--on-green);
-  border-color:var(--green);font-weight:700;
-  box-shadow:var(--glow-lg) var(--green-glow);
+  background:var(--pr-hover);border-color:var(--pr-hover);
 }
 .btn.danger{
-  background:var(--red);color:var(--on-red);
-  border-color:var(--red);font-weight:700;
-  box-shadow:var(--glow-lg) var(--red-glow);
+  background:transparent;color:var(--red);
+  border-color:color-mix(in srgb,var(--red) 40%,transparent);
+}
+.btn.danger:hover:not(:disabled){
+  background:var(--red);color:var(--on-red);border-color:var(--red);
 }
 .btn.blue{
-  background:var(--blue);color:var(--on-blue);
-  border-color:var(--blue);font-weight:700;
-  box-shadow:var(--glow-lg) var(--blue-glow);
+  background:var(--soft);color:var(--blue);
+  border-color:color-mix(in srgb,var(--blue) 35%,transparent);
 }
 .btn.ghost{
   background:transparent;
@@ -59,40 +53,40 @@
 .btn.icon-only{
   padding:var(--sp-8);width:38px;height:38px;
 }
-.btn.lg{padding:var(--sp-12) var(--sp-24);font-size:var(--fs-14);border-radius:var(--r-md)}
+.btn.lg{padding:var(--sp-12) var(--sp-24);font-size:var(--fs-14);border-radius:var(--r-sm)}
 
 /* ============================================================
-   PILLS / BADGES
+   PILLS / BADGES -- Unslop: Statusfelder statt Pillen, Meta in Mono
    ============================================================ */
 .pill{
-  display:inline-flex;align-items:center;gap:var(--sp-6);
-  padding:var(--sp-6) var(--sp-10);border-radius:var(--r-pill);
-  background:var(--soft);border:1px solid var(--bor);
-  font-family:var(--mono);font-size:var(--fs-10);
-  font-weight:600;color:var(--tx-dim);
-  letter-spacing:.02em;
+  display:inline-flex;align-items:center;gap:var(--sp-8);
+  padding:var(--sp-6) var(--sp-10);border-radius:var(--r-sm);
+  background:transparent;border:1px solid var(--bor);
+  font-family:var(--mono);font-size:var(--fs-11);
+  font-weight:500;color:var(--tx-dim);
+  font-variant-numeric:tabular-nums;
 }
 .pill .dot{
   width:6px;height:6px;border-radius:50%;
   background:var(--mut);
 }
 .pill.green{color:var(--green);border-color:rgba(62,224,138,.3)}
-.pill.green .dot{background:var(--green);box-shadow:var(--glow-sm) var(--green-glow)}
+.pill.green .dot{background:var(--green);}
 .pill.blue{color:var(--blue);border-color:rgba(90,184,255,.3)}
-.pill.blue .dot{background:var(--blue);box-shadow:var(--glow-sm) var(--blue-glow)}
+.pill.blue .dot{background:var(--blue);}
 .pill.orange{color:var(--orange);border-color:rgba(255,163,54,.3)}
 .pill.orange .dot{background:var(--orange)}
 .pill.red{color:var(--red);border-color:rgba(255,84,112,.3)}
-.pill.red .dot{background:var(--red);box-shadow:var(--glow-sm) var(--red-glow)}
+.pill.red .dot{background:var(--red);}
 
 /* iPhone-style Batterie-Pill (Topbar, rechts) */
 .batt-pill{
-  display:inline-flex;align-items:center;gap:var(--sp-6);
-  padding:var(--sp-6) var(--sp-10);border-radius:var(--r-pill);
-  background:var(--soft);border:1px solid var(--bor);
-  font-family:var(--mono);font-size:var(--fs-10);font-weight:600;
-  color:var(--tx-dim);letter-spacing:.02em;
-  transition:var(--t);
+  display:inline-flex;align-items:center;gap:var(--sp-8);
+  padding:var(--sp-6) var(--sp-10);border-radius:var(--r-sm);
+  background:transparent;border:1px solid var(--bor);
+  font-family:var(--mono);font-size:var(--fs-11);font-weight:500;
+  color:var(--tx-dim);font-variant-numeric:tabular-nums;
+  transition:var(--t-props);
 }
 .batt-pill.hidden{display:none}
 .batt-pill .batt-ico{
@@ -125,14 +119,14 @@
 /* ============================================================
    GRID
    ============================================================ */
-.grid{display:grid;gap:var(--sp-18)}
+.grid{display:grid;gap:var(--sp-16)}
 .g2{grid-template-columns:1fr 1fr}
 .g3{grid-template-columns:repeat(3,1fr)}
 .g4{grid-template-columns:repeat(4,1fr)}
 .g-2-1{grid-template-columns:2fr 1fr}
 .g-1-2{grid-template-columns:1fr 2fr}
 @media(max-width:1100px){.g2,.g3,.g4,.g-2-1,.g-1-2{grid-template-columns:1fr}}
-.row{display:flex;gap:var(--sp-10);align-items:center;flex-wrap:wrap}
+.row{display:flex;gap:var(--sp-12);align-items:center;flex-wrap:wrap}
 
 /* ============================================================
    CARD
@@ -143,52 +137,38 @@
   border-radius:var(--r-xl);
   padding:var(--sp-24);
   box-shadow:var(--sh-sm);
-  transition:var(--t);
+  transition:var(--t-props);
   position:relative;
-}
-.card-glass{
-  background:var(--glass);
-  backdrop-filter:blur(20px) saturate(160%);
-  border:1px solid var(--glass-border);
 }
 .card-head{
   display:flex;justify-content:space-between;
   align-items:center;
   gap:var(--sp-12);
-  margin-bottom:18px;
+  margin-bottom:16px;
 }
 .card-title{
-  font-family:var(--sans);font-weight:700;
+  font-family:var(--sans);font-weight:600;
   font-size:var(--fs-15);color:var(--tx);
-  letter-spacing:-.01em;
   display:flex;align-items:center;gap:var(--sp-8);
 }
-.card-title::before{
-  content:'';display:block;
-  width:3px;height:14px;
-  background:var(--pr);border-radius:2px;
-  box-shadow:var(--glow-sm) var(--pr-glow);
-}
 .card-sub{
-  font-family:var(--mono);font-size:var(--fs-10);
-  color:var(--mut);font-weight:500;
-  letter-spacing:.04em;
-  text-transform:uppercase;
+  font-family:var(--mono);font-size:var(--fs-11);
+  color:var(--mut);font-weight:400;
 }
 
 /* ============================================================
    FORM
    ============================================================ */
 input,select,textarea{
-  width:100%;padding:var(--sp-10) var(--sp-14);
-  border-radius:var(--r-md);
+  width:100%;padding:var(--sp-10) var(--sp-12);
+  border-radius:var(--r-sm);
   border:1px solid var(--bor);
   background:var(--soft);
   color:var(--tx);
   font-family:var(--sans);font-size:var(--fs-13);
   font-weight:500;
   outline:none;
-  transition:var(--t);
+  transition:var(--t-props);
 }
 input[type=number],.mono-input{font-family:var(--mono)}
 input:hover,select:hover{border-color:var(--bor2);background:var(--soft2)}
@@ -199,11 +179,10 @@ input:focus,select:focus{
 }
 input[type=color]{padding:var(--sp-4);height:44px;cursor:pointer}
 label{
-  display:block;font-family:var(--mono);
-  font-size:var(--fs-10);font-weight:700;
-  text-transform:uppercase;
-  letter-spacing:.1em;color:var(--mut);
-  margin-bottom:7px;
+  display:block;font-family:var(--sans);
+  font-size:var(--fs-12);font-weight:500;
+  color:var(--mut);
+  margin-bottom:8px;
 }
 select{
   appearance:none;
@@ -213,8 +192,8 @@ select{
   padding-right:34px;
 }
 
-.fieldset{display:grid;gap:var(--sp-14)}
-.field{display:grid;gap:var(--sp-6)}
+.fieldset{display:grid;gap:var(--sp-16)}
+.field{display:grid;gap:var(--sp-8)}
 .field-row{display:grid;grid-template-columns:1fr auto;gap:var(--sp-8);align-items:end}
 
 /* Toggle */
@@ -228,18 +207,17 @@ select{
   background:var(--soft2);
   border:1px solid var(--bor);
   border-radius:var(--r-pill);cursor:pointer;
-  transition:var(--t);
+  transition:var(--t-props);
 }
 .toggle-knob::after{
   content:'';position:absolute;
   top:2px;left:2px;
   width:18px;height:18px;border-radius:50%;
   background:var(--mut);
-  transition:var(--t);
+  transition:var(--t-props);
 }
 .toggle input:checked + .toggle-knob{
   background:var(--pr);border-color:var(--pr);
-  box-shadow:var(--glow-md) var(--pr-glow);
 }
 .toggle input:checked + .toggle-knob::after{
   transform:translateX(18px);
@@ -260,29 +238,27 @@ select{
    STATS
    ============================================================ */
 .stat{
-  padding:var(--sp-12) var(--sp-14);
+  padding:var(--sp-12) var(--sp-16);
   background:var(--soft);
   border:1px solid var(--bor);
   border-radius:var(--r-md);
   flex:1 0 auto;
   min-width:max-content;
-  transition:var(--t);
+  transition:var(--t-props);
 }
 .stat:hover{border-color:var(--bor2)}
 .stat .t{
-  font-family:var(--mono);font-size:var(--fs-10);
-  text-transform:uppercase;letter-spacing:.1em;
-  color:var(--mut);margin-bottom:5px;
-  white-space:nowrap;font-weight:700;
+  font-family:var(--sans);font-size:var(--fs-12);
+  color:var(--mut);margin-bottom:4px;
+  white-space:nowrap;font-weight:500;
 }
 .stat .n{
-  font-family:var(--mono);font-size:21px;
-  font-weight:700;color:var(--tx);
+  font-family:var(--mono);font-size:var(--fs-20);
+  font-weight:600;color:var(--tx);
   font-variant-numeric:tabular-nums;
   white-space:nowrap;line-height:1.1;
-  letter-spacing:-.02em;
 }
-.stat-flex{display:flex;flex-wrap:wrap;gap:var(--sp-10)}
+.stat-flex{display:flex;flex-wrap:wrap;gap:var(--sp-12)}
 
 /* Phase 62: Reduzierte Bewegung -- die Federn in motion.js setzen ihr
    Ziel dann sofort; hier fallen zusaetzlich die CSS-Uebergaenge weg. */

@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — app-init.js  (Boot + Init-Bindings, Phase 44)
-//  Herausgeloest aus rasicross.js — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (Phase 44).
 // ============================================================
 
 import { initTrackCanvases, resizeCanvases, drawTrack,

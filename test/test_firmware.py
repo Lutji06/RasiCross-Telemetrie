@@ -140,13 +140,14 @@ class SenderLaeuft(unittest.TestCase):
 
 class BridgeEmpfang(unittest.TestCase):
     def test_frame_wird_zur_dashboard_zeile(self):
-        _mod, b, _stdin = _bridge()
+        mod, b, _stdin = _bridge()
         b.esp.peers_table = {KART: [-63, 0]}   # RSSI wie MicroPython 1.21+
         tele = {"speed": 37.4, "rpm": 4210, "gx": 0.31, "gy": -0.22, "gz": 0.98,
                 "yaw": -88.5, "roll": 12.3, "lat": 49.6012345, "lon": 6.1198765,
                 "gps_fix": 1, "gps_health": "ok", "pulse_hz": 70.2,
                 "send_ms": 80, "spd_src": "gps", "imu_cal": 0, "glitch": 3,
                 "batt_warn": 0, "vbat": 12.34, "soc": 88, "mtemp": 31}
+        mod.Config.COMPACT_LINES = False     # alte, ausgeschriebene Zeile
         with _Capture() as cap:
             b._handle_packet(KART, frame.pack(tele, 1234))
         pkt = next(m for m in cap.json() if m.get('source') == 'espnow_usb')
@@ -163,6 +164,58 @@ class BridgeEmpfang(unittest.TestCase):
         self.assertEqual(pkt['rssi'], -63)
         self.assertEqual(pkt['from_mac'], 'de:ad:00:00:00:01')
         self.assertAlmostEqual(pkt['lat'], tele['lat'], places=6)
+
+    def test_kompakt_zeile_traegt_den_frame_unveraendert(self):
+        """Standard: der Funk-Frame geht als Hex durch (src/frame.js entpackt
+        ihn). Die ausgeschriebene Zeile war ~440 B lang -- bei 12,5 Hz
+        fuellten zwei Karts 115200 Baud, drei liefen ueber."""
+        mod, b, _stdin = _bridge()
+        self.assertTrue(mod.Config.COMPACT_LINES)
+        b.esp.peers_table = {KART: [-63, 0]}
+        tele = {"speed": 37.4, "rpm": 4210, "lat": 49.6012345, "lon": 6.1198765,
+                "gps_fix": 1, "gps_health": "ok", "spd_src": "gps",
+                "vbat": 12.34, "soc": 88, "batt_warn": 0, "mtemp": 31}
+        raw = frame.pack(tele, 1234)
+        with _Capture() as cap:
+            b._handle_packet(KART, raw)
+        self.assertEqual(len(cap.lines), 1)
+        self.assertLessEqual(len(cap.lines[0]), 150, "Kompakt-Zeile zu lang")
+        pkt = json.loads(cap.lines[0])
+        self.assertEqual(set(pkt), {'f', 'm', 'l', 'b', 'r'})
+        self.assertEqual(bytes.fromhex(pkt['f']), raw)
+        self.assertEqual(pkt['m'], 'dead00000001')
+        self.assertEqual(pkt['r'], -63)
+        self.assertEqual(pkt['l'], 0)
+        # Die Statistik laeuft auch ohne entpacktes dict weiter.
+        self.assertEqual(b.karts[KART].last_seq, 1234)
+        self.assertEqual(b.karts[KART].last_rssi, -63)
+
+    def test_kompakt_zeile_zaehlt_verlorene_pakete(self):
+        _mod, b, _stdin = _bridge()
+        with _Capture() as cap:
+            b._handle_packet(KART, frame.pack({}, 10))
+            b._handle_packet(KART, frame.pack({}, 14))     # 11..13 fehlen
+        self.assertEqual(json.loads(cap.lines[-1])['l'], 3)
+        self.assertNotIn('r', json.loads(cap.lines[-1]))   # kein RSSI bekannt
+
+    def test_empfangszeit_kommt_aus_der_peers_table(self):
+        """b ist der Moment des Funkempfangs, nicht der Verarbeitung --
+        daraus rechnet die App die Rundenzeiten."""
+        _mod, b, _stdin = _bridge()
+        utime = sys.modules['utime']
+        real = utime.ticks_ms
+        utime.ticks_ms = lambda: 50000
+        try:
+            b.esp.peers_table = {KART: [-60, 49970]}        # 30 ms vorher empfangen
+            with _Capture() as cap:
+                b._handle_packet(KART, frame.pack({}, 1))
+            self.assertEqual(json.loads(cap.lines[-1])['b'], 49970)
+            b.esp.peers_table = {KART: [-60, 10]}           # unglaubwuerdig alt
+            with _Capture() as cap:
+                b._handle_packet(KART, frame.pack({}, 2))
+            self.assertEqual(json.loads(cap.lines[-1])['b'], 50000)
+        finally:
+            utime.ticks_ms = real
 
     def test_abgewiesenes_kart_wird_nicht_kart_host(self):
         """Ueber MAX_KARTS hinaus: das abgewiesene Kart darf die Legacy-
@@ -318,6 +371,251 @@ class Pairing(_FrischerNvs):
             for n in range(1, mod.Config.MAX_KARTS + 1):
                 b._handle_packet(bytes([0xde, 0xad, 0, 0, 0, n]), frame.pack({}, n))
         self.assertNotIn(self.BCAST, self._hellos(b))
+
+
+class HeimatBridge(_FrischerNvs):
+    """Zwei RasiCross-Systeme am selben Ort: Das Kart uebernahm jedes
+    bridge_hello und wechselte damit alle paar Sekunden die Bridge. Jetzt
+    merkt es sich seine Bridge und hoert auf eine fremde erst, wenn die
+    eigene laenger schweigt."""
+
+    A = b'\xaa\xbb\xcc\x00\x00\x0a'
+    B = b'\xaa\xbb\xcc\x00\x00\x0b'
+    HELLO = json.dumps({"type": "bridge_hello"})
+
+    def setUp(self):
+        super().setUp()
+        self._real_ticks = mpstub.utime.ticks_ms
+        self.clock = [1000]
+        mpstub.utime.ticks_ms = lambda: self.clock[0]
+
+    def tearDown(self):
+        mpstub.utime.ticks_ms = self._real_ticks
+        super().tearDown()
+
+    def _link(self):
+        import radio
+        with _Capture():
+            return radio.ESPNowLink(b"")
+
+    def _hello(self, link, mac):
+        link._esp.inbox.append((mac, self.HELLO))
+        with _Capture():
+            link.recv()
+
+    def _send(self, link):
+        with _Capture():
+            return link.send({"speed": 1.0})
+
+    def test_reine_entscheidung(self):
+        import radio
+        f = radio.hello_action
+        self.assertEqual(f(self.A, b"", b"", 0, 10000), "adopt")          # erste Bridge
+        self.assertEqual(f(self.A, self.A, self.A, 99999, 10000), "keep")  # dieselbe
+        self.assertEqual(f(self.B, self.A, self.A, 500, 10000), "keep")    # fremd, eigene lebt
+        self.assertEqual(f(self.B, self.A, self.A, 10000, 10000), "adopt") # fremd, eigene schweigt
+        self.assertEqual(f(self.A, self.B, self.A, 0, 10000), "adopt")     # Heimat ruft zurueck
+        self.assertEqual(f(None, self.A, self.A, 99999, 10000), "keep")
+
+    def test_erste_bridge_wird_heimat_und_ueberlebt_neustart(self):
+        link = self._link()
+        self.assertFalse(self._send(link))            # ohne Bridge kein Senden
+        self._hello(link, self.A)
+        self.assertEqual(link._bridge_mac, self.A)
+        self.assertTrue(self._send(link))
+        # Neustart: die Heimat kommt aus dem NVS, das Kart sendet sofort.
+        link2 = self._link()
+        self.assertEqual(link2._bridge_mac, self.A)
+        self.assertTrue(self._send(link2))
+
+    def test_fremdes_hello_wird_ignoriert_solange_die_eigene_bestaetigt(self):
+        link = self._link()
+        self._hello(link, self.A)
+        for _ in range(20):                           # 20 s Betrieb, B ruft dazwischen
+            self.clock[0] += 1000
+            self.assertTrue(self._send(link))
+            self._hello(link, self.B)
+            self.assertEqual(link._bridge_mac, self.A)
+
+    def test_fremde_bridge_erst_nach_funkstille_und_heimat_holt_zurueck(self):
+        link = self._link()
+        self._hello(link, self.A)
+        self._send(link)
+        link._esp.fail_next = 10 ** 6                 # A bestaetigt nichts mehr
+        self.clock[0] += 5000
+        self._send(link)
+        self._hello(link, self.B)
+        self.assertEqual(link._bridge_mac, self.A, "zu frueh gewechselt")
+        self.clock[0] += 6000                         # > BRIDGE_GRACE_MS ohne Ack
+        self._send(link)
+        self._hello(link, self.B)
+        self.assertEqual(link._bridge_mac, self.B)
+        link._esp.fail_next = 0
+        self.assertTrue(self._send(link))
+        # Die Heimat meldet sich wieder -> sofort zurueck, obwohl B bestaetigt.
+        self._hello(link, self.A)
+        self.assertEqual(link._bridge_mac, self.A)
+
+    def test_getauschte_bridge_wird_nach_einer_weile_die_neue_heimat(self):
+        import config_store
+        link = self._link()
+        self._hello(link, self.A)
+        self._send(link)
+        link._esp.fail_next = 10 ** 6
+        self.clock[0] += config_store.Config.BRIDGE_GRACE_MS + 1
+        self._send(link)
+        self._hello(link, self.B)                     # A ist weg, B uebernimmt
+        link._esp.fail_next = 0
+        self._send(link)
+        self.assertEqual(link._home, self.A)
+        self.clock[0] += config_store.Config.BRIDGE_REHOME_MS + 1
+        self._send(link)
+        self.assertEqual(link._home, self.B)
+        self.assertEqual(self._link()._bridge_mac, self.B)   # auch nach Neustart
+
+
+class FremdeAbsender(_FrischerNvs):
+    """ESP-NOW ist unverschluesselt: fremde Geraete auf Kanal 1 duerfen
+    weder Kart-Plaetze der Bridge belegen noch ein Kart umkonfigurieren."""
+
+    OTHER_BRIDGE = b'\xaa\xbb\xcc\x00\x00\x0b'
+    STRANGER = b'\x66\x66\x66\x66\x66\x66'
+
+    def test_hello_einer_zweiten_bridge_wird_kein_kart(self):
+        _mod, b, _stdin = _bridge()
+        with _Capture() as cap:
+            b._handle_packet(self.OTHER_BRIDGE, json.dumps({"type": "bridge_hello"}))
+        self.assertEqual(list(b.karts), [])
+        self.assertEqual(cap.json(), [])
+        self.assertNotIn(self.OTHER_BRIDGE, b.esp.peers)
+        # Nach einem Neustart steht sie auch nicht im NVS.
+        _mod2, b2, _stdin2 = _bridge()
+        self.assertEqual(list(b2.karts), [])
+
+    def test_json_eines_bekannten_karts_kommt_durch(self):
+        _mod, b, _stdin = _bridge()
+        with _Capture():
+            b._handle_packet(KART, frame.pack({"speed": 1.0}, 1))
+        with _Capture() as cap:
+            b._handle_packet(KART, json.dumps({"type": "config_ack", "sm": 80}))
+        acks = [d for d in cap.json() if d.get("type") == "config_ack"]
+        self.assertEqual(len(acks), 1)
+        self.assertEqual(acks[0]["from_mac"], "de:ad:00:00:00:01")
+
+    def test_ueberzaehliges_kart_fuellt_die_peer_tabelle_nicht(self):
+        mod, b, _stdin = _bridge()
+        with _Capture():
+            for n in range(1, mod.Config.MAX_KARTS + 2):
+                b._handle_packet(bytes([0xde, 0xad, 0, 0, 0, n]), frame.pack({}, n))
+        extra = bytes([0xde, 0xad, 0, 0, 0, mod.Config.MAX_KARTS + 1])
+        self.assertNotIn(extra, b.karts)
+        self.assertNotIn(extra, b.esp.peers)
+
+    def _link_mit_bridge(self):
+        import radio
+        with _Capture():
+            link = radio.ESPNowLink(b"")
+        link._esp.inbox.append((HeimatBridge.A, json.dumps({"type": "bridge_hello"})))
+        with _Capture():
+            link.recv()
+        return link
+
+    def test_kart_ignoriert_config_von_fremden(self):
+        link = self._link_mit_bridge()
+        link._esp.inbox.append((self.STRANGER, json.dumps({"type": "config", "send_ms": 5000})))
+        with _Capture():
+            self.assertIsNone(link.recv())
+
+    def test_kart_nimmt_config_von_der_eigenen_bridge(self):
+        link = self._link_mit_bridge()
+        link._esp.inbox.append((HeimatBridge.A, json.dumps({"type": "config", "send_ms": 90})))
+        with _Capture():
+            kind, data = link.recv()
+        self.assertEqual(kind, "config")
+        self.assertEqual(data["send_ms"], 90)
+
+    def test_ohne_bridge_keine_steuerpakete(self):
+        import radio
+        with _Capture():
+            link = radio.ESPNowLink(b"")
+        link._esp.inbox.append((self.STRANGER, json.dumps({"type": "imu_calibrate"})))
+        with _Capture():
+            self.assertIsNone(link.recv())
+
+
+class KalibrierDauer(_FrischerNvs):
+    """duration_ms kommt per Funk -- Unsinn darf weder werfen noch ticks_add
+    ueberlaufen lassen (vorher: ValueError aus main() -> Watchdog-Neustart)."""
+
+    def _imu(self):
+        import imu_task
+        imu = imu_task.IMU.__new__(imu_task.IMU)
+        imu._ok = True
+        return imu_task, imu
+
+    def test_unsinn_wird_abgelehnt(self):
+        _m, imu = self._imu()
+        self.assertFalse(imu.start_calibration("abc"))
+        self.assertFalse(imu.start_calibration(None))
+
+    def test_grenzen(self):
+        m, imu = self._imu()
+        utime = sys.modules['utime']
+        now = utime.ticks_ms()
+        self.assertTrue(imu.start_calibration(10 ** 12))
+        self.assertLessEqual(utime.ticks_diff(imu._cal_until, now), m.CAL_MAX_MS + 50)
+        self.assertTrue(imu.start_calibration(-5))
+        self.assertGreaterEqual(utime.ticks_diff(imu._cal_until, now), m.CAL_MIN_MS - 50)
+
+    def test_kaputtes_steuerpaket_beendet_die_hauptschleife_nicht(self):
+        utime = sys.modules['utime']
+        clock = {'ms': 0}
+        stop = {'n': 0}
+        real = (utime.ticks_ms, utime.ticks_us, utime.sleep_ms)
+        utime.ticks_ms = lambda: clock['ms']
+        utime.ticks_us = lambda: clock['ms'] * 1000
+
+        class Stop(Exception):
+            pass
+
+        def sleep_ms(ms):
+            clock['ms'] += 10
+            stop['n'] += 1
+            if stop['n'] > 200:
+                raise Stop()
+        utime.sleep_ms = sleep_ms
+        bridge = HeimatBridge.A
+        try:
+            with _Capture():
+                mod = _load('sender.py', '\nmain()')
+                calls = {'n': 0}
+
+                def boom(*a, **k):
+                    calls['n'] += 1
+                    raise RuntimeError("kaputtes Paket")
+                mod.handle_control = boom
+                orig = mod.ESPNowLink.__init__
+                seen = {}
+
+                def patched(self, bridge_mac):
+                    orig(self, bridge_mac)
+                    seen['link'] = self
+                    self._esp.inbox.append((bridge, json.dumps({"type": "bridge_hello"})))
+                    self._esp.inbox.append((bridge, json.dumps(
+                        {"type": "imu_calibrate", "duration_ms": "abc"})))
+                mod.ESPNowLink.__init__ = patched
+                try:
+                    mod.main()
+                except Stop:
+                    pass
+                finally:
+                    mod.ESPNowLink.__init__ = orig   # Klasse ist modulweit geteilt
+        finally:
+            utime.ticks_ms, utime.ticks_us, utime.sleep_ms = real
+        self.assertGreaterEqual(calls['n'], 1)
+        frames = [m for _, m in seen['link']._esp.sent
+                  if isinstance(m, (bytes, bytearray)) and len(m) == frame.SIZE]
+        self.assertGreater(len(frames), 5, "Sender ist nach dem Paket stehen geblieben")
 
 
 class PeerStoreAltlast(_FrischerNvs):

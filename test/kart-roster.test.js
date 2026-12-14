@@ -194,3 +194,12 @@ test('ensureMeta: der default-Platzhalter blockiert "Kart 1" nicht', () => {
   ensureMeta(map, 'AA:01', 0);
   assert.equal(map['AA:01'].name, 'Kart 1');
 });
+
+test('isValidMac: Bridge- und Demo-Form ja, alles andere nein', () => {
+  assert.equal(RasiKartRoster.isValidMac('aa:bb:cc:dd:ee:ff'), true);
+  assert.equal(RasiKartRoster.isValidMac('DE:MO:RA:SI:00:01'), true);
+  for (const bad of ['default', '__proto__', 'aa:bb:cc:dd:ee', 'aa:bb:cc:dd:ee:ff:00',
+                     '"><img src=x>', '', null, undefined, 42, 'aa-bb-cc-dd-ee-ff']) {
+    assert.equal(RasiKartRoster.isValidMac(bad), false, String(bad));
+  }
+});

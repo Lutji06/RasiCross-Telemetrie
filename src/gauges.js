@@ -171,9 +171,7 @@ function drawGMeter() {
   const curG = Math.sqrt(gx*gx + gy*gy);
   const dotCol = curG < 1 ? css('--green') : curG < 2 ? css('--orange') : css('--red');
   ctx.fillStyle = dotCol;
-  ctx.shadowColor = dotCol; ctx.shadowBlur = 12 * dpr();
   ctx.beginPath(); ctx.arc(px, py, 7 * dpr(), 0, Math.PI * 2); ctx.fill();
-  ctx.shadowBlur = 0;
   // ── Bank-Ring: Roll-Skala + Zeiger + Umkipp-Zonen ────────────
   const thr = (state.settings.rollover && state.settings.rollover.angleDeg) || 75;
   const a0 = -Math.PI / 2;                 // 0° Roll = oben (12 Uhr)
@@ -198,10 +196,8 @@ function drawGMeter() {
   const ap = toA(rollDeg);
   const cpx = cx + Math.cos(ap) * rr, cpy = cy + Math.sin(ap) * rr;
   ctx.fillStyle = over ? css('--red') : css('--green');
-  ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = (over ? 10 : 5) * dpr();
   ctx.beginPath(); ctx.arc(cpx, cpy, 4 * dpr(), 0, Math.PI * 2); ctx.fill();
-  ctx.shadowBlur = 0;
-  // Umkipp-Glow am Hauptkreis
+  // Umkipp-Glow am Hauptkreis -- bleibt: echter Alarm, kein Schmuck
   if (over) {
     ctx.strokeStyle = css('--red');
     ctx.shadowColor = css('--red'); ctx.shadowBlur = 14 * dpr();
@@ -210,10 +206,6 @@ function drawGMeter() {
     ctx.shadowBlur = 0;
   }
 }
-
-// Interface-Marker: von rasicross.js/live-ui.js genutzte Funktionen --
-// verhindert no-unused-vars, dokumentiert das API.
-void [renderDriftBadge, renderRollBar, renderGauges, drawGMeter];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von gauges.js
 export { renderDriftBadge, renderRollBar, renderGauges, drawGMeter };
