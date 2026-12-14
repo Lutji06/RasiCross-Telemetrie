@@ -20,6 +20,7 @@ import mpstub  # noqa: E402
 mpstub.install()
 sys.path.insert(0, os.path.join(ROOT, 'esp_libs'))
 import frame  # noqa: E402
+import ota  # noqa: E402
 
 KART = b'\xde\xad\x00\x00\x00\x01'
 
@@ -136,6 +137,123 @@ class SenderLaeuft(unittest.TestCase):
             self.assertNotIn("_err", frame.unpack(buf))
         # Auto-Pairing: MAC kam aus dem bridge_hello, nicht aus der Config
         self.assertEqual(link._bridge_mac, b'\xaa\xbb\xcc\x00\x00\x09')
+
+
+class SenderOta(unittest.TestCase):
+    """Sender-Hauptschleife mit OTA: Modellzeit, Temp-Root, Stop nach Zeit."""
+    BRIDGE = b'\xaa\xbb\xcc\x00\x00\x09'
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.root = tempfile.mkdtemp(prefix="rasi-sender-ota-")
+        self._root = ota.ROOT
+        ota.ROOT = self.root
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(setattr, ota, 'ROOT', self._root)
+        # Gelernte Heimat-Bridge aus anderen Tests darf das Pairing nicht stoeren.
+        nvs = sys.modules['esp32'].NVS._store
+        saved = dict(nvs)
+        nvs.clear()
+        self.addCleanup(lambda: (nvs.clear(), nvs.update(saved)))
+
+    def run_sender(self, inbox=(), until_ms=5000, trial=False, fail=0):
+        utime = sys.modules['utime']
+        clock = {'ms': 0}
+        if trial:
+            ota.write_state(self.root, "trial")
+
+        class Stop(Exception):
+            pass
+
+        def sleep_ms(ms):
+            clock['ms'] += 10
+            if clock['ms'] > until_ms:
+                raise Stop()
+        utime.ticks_ms = lambda: clock['ms']
+        utime.ticks_us = lambda: clock['ms'] * 1000
+        utime.sleep_ms = sleep_ms
+        seen = {'times': []}
+
+        with _Capture():
+            mod = _load('sender.py', '\nmain()')
+            orig = mod.ESPNowLink.__init__
+
+            def patched(self, bridge_mac):
+                orig(self, bridge_mac)
+                seen['link'] = self
+                self._esp.inbox.append(
+                    (SenderOta.BRIDGE, json.dumps({"type": "bridge_hello"})))
+                for host, msg in inbox:
+                    self._esp.inbox.append((host, json.dumps(msg)))
+                self._esp.fail_next = fail
+                real = self._esp.send
+
+                def send(mac, msg, sync=True):
+                    seen['times'].append((clock['ms'], msg))
+                    return real(mac, msg, sync)
+                self._esp.send = send
+            mod.ESPNowLink.__init__ = patched
+            try:
+                mod.main()
+            except Stop:
+                pass
+            finally:
+                mod.ESPNowLink.__init__ = orig   # Klasse ist geteilt: nicht stapeln
+        return seen
+
+    @staticmethod
+    def jsons(seen, typ):
+        out = []
+        for t, m in seen['times']:
+            if isinstance(m, str) and json.loads(m).get("type") == typ:
+                out.append((t, json.loads(m)))
+        return out
+
+    @staticmethod
+    def frames(seen):
+        return [t for t, m in seen['times']
+                if isinstance(m, (bytes, bytearray)) and len(m) == frame.SIZE]
+
+    def test_meldet_version_nach_erstem_paket(self):
+        seen = self.run_sender()
+        infos = self.jsons(seen, "ota_info")
+        self.assertEqual(len(infos), 1)
+        self.assertEqual(infos[0][1]["dev"], "kart")
+
+    def test_ota_begin_pausiert_telemetrie(self):
+        begin = {"type": "ota_begin", "id": "0123456789abcdef", "lbl": "2.1.0",
+                 "n": 1, "sz": 100}
+        seen = self.run_sender([(self.BRIDGE, begin)], until_ms=60000)
+        acks = self.jsons(seen, "ota_ack")
+        self.assertEqual(len(acks), 1)
+        self.assertEqual(acks[0][1]["s"], "begin")
+        self.assertNotIn("e", acks[0][1])
+        t0 = acks[0][0]
+        times = self.frames(seen)
+        self.assertEqual([t for t in times if t0 < t < t0 + 30000], [])
+        self.assertTrue([t for t in times if t >= t0 + 30000])
+
+    def test_ota_von_fremder_mac_wird_ignoriert(self):
+        begin = {"type": "ota_begin", "id": "0123456789abcdef", "lbl": "2.1.0",
+                 "n": 1, "sz": 100}
+        seen = self.run_sender([(b'\x11\x22\x33\x44\x55\x66', begin)], until_ms=3000)
+        self.assertEqual(self.jsons(seen, "ota_ack"), [])
+        self.assertGreater(len(self.frames(seen)), 10)
+
+    def test_probe_wird_bestaetigt(self):
+        seen = self.run_sender(until_ms=25000, trial=True)
+        self.assertEqual(ota.read_state(self.root), "")
+        infos = self.jsons(seen, "ota_info")
+        self.assertEqual(len(infos), 2)
+        self.assertEqual(infos[0][1]["st"], "trial")
+        self.assertEqual(infos[1][1]["st"], "ok")
+
+    def test_probe_ohne_funk_startet_neu(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_sender(until_ms=120000, trial=True, fail=10 ** 6)
+        self.assertEqual(str(cm.exception), "machine.reset()")
+        self.assertEqual(ota.read_state(self.root), "trial")
 
 
 class BridgeEmpfang(unittest.TestCase):

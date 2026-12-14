@@ -365,5 +365,106 @@ class TestOtaTransfer(_Tmp):
         self.assertIsNone(self.rx.handle({}, 0))
 
 
+class TestOtaDev(_Tmp):
+    def test_info_traegt_dev(self):
+        self.assertEqual(ota.OtaReceiver(self.root, dev="bridge").info()["dev"], "bridge")
+        self.assertEqual(ota.OtaReceiver(self.root).info()["dev"], "kart")
+
+
+class TestTrialGuard(_Tmp):
+    def test_trial_guard(self):
+        ota.write_state(self.root, "trial")
+        g = ota.TrialGuard(self.root, now_ms=0)
+        self.assertIsNone(g.tick(19999, True))
+        self.assertEqual(g.tick(20000, False), "confirmed")     # klebrig
+        self.assertEqual(ota.read_state(self.root), "")
+        self.assertIsNone(g.tick(90000, False))                 # danach inaktiv
+
+    def test_trial_guard_startet_neu_ohne_funk(self):
+        ota.write_state(self.root, "trial")
+        g = ota.TrialGuard(self.root, now_ms=1000)
+        self.assertIsNone(g.tick(60999, False))
+        self.assertEqual(g.tick(61000, False), "reset")
+        self.assertEqual(ota.read_state(self.root), "trial")
+
+    def test_trial_guard_ohne_reset(self):
+        ota.write_state(self.root, "trial")
+        g = ota.TrialGuard(self.root, now_ms=0, reset_ms=None)
+        self.assertIsNone(g.tick(10 ** 6, False))
+
+    def test_trial_guard_ohne_trial_inaktiv(self):
+        g = ota.TrialGuard(self.root, now_ms=0)
+        self.assertIsNone(g.tick(30000, True))
+        self.assertIsNone(g.tick(10 ** 6, False))
+
+
+class _Link:
+    def __init__(self, inbox):
+        self.inbox, self.sent = list(inbox), []
+
+    def recv(self):
+        return self.inbox.pop(0) if self.inbox else None
+
+    def send_json(self, obj):
+        self.sent.append(obj)
+        return True
+
+
+class _Wdt:
+    feeds = 0
+
+    def feed(self):
+        self.feeds += 1
+
+
+class TestUpdateMode(_Tmp):
+    def run_mode(self, inbox, rx=None):
+        rx = rx or ota.OtaReceiver(self.root)
+        link, wdt = _Link(inbox), _Wdt()
+        clock = {"ms": 0}
+        resets = []
+
+        def sleep_ms(ms):
+            clock["ms"] += ms
+        res = ota.run_update_mode(link, wdt, rx, lambda: clock["ms"], sleep_ms,
+                                  lambda: resets.append(clock["ms"]))
+        return res, link, wdt, clock, resets
+
+    def test_update_modus_idle(self):
+        res, link, wdt, clock, resets = self.run_mode([])
+        self.assertEqual(res, "idle")
+        self.assertGreaterEqual(clock["ms"], 30000)
+        self.assertGreater(wdt.feeds, 0)
+        self.assertEqual(resets, [])
+
+    def test_update_modus_abort(self):
+        res, link, _, _, resets = self.run_mode([("ota_abort", {"type": "ota_abort"})])
+        self.assertEqual(res, "abort")
+        self.assertEqual(link.sent[0]["s"], "abort")
+        self.assertEqual(resets, [])
+
+    def test_update_modus_ende_startet_neu(self):
+        data = os.urandom(300)
+        inbox = [("ota_begin", {"type": "ota_begin", "id": PKG, "lbl": "2.1.0",
+                                "n": 1, "sz": len(data)}),
+                 ("ota_file", {"type": "ota_file", "i": 0, "name": "app.mpy",
+                               "sz": len(data), "sha": sha(data)})]
+        for o in range(0, len(data), 120):
+            inbox.append(("ota_data", {"type": "ota_data", "i": 0, "o": o,
+                                       "d": b64(data[o:o + 120])}))
+        inbox.append(("ota_end", {"type": "ota_end"}))
+        res, link, _, clock, resets = self.run_mode(inbox)
+        self.assertEqual(len(resets), 1)
+        self.assertEqual(len(link.sent), len(inbox))
+        self.assertEqual([a["s"] for a in link.sent][-1], "end")
+        self.assertNotIn("e", link.sent[-1])
+        self.assertEqual(ota.read_state(self.root), "ready")
+
+    def test_fremder_type_haelt_den_modus_nicht_offen(self):
+        res, link, _, _, _ = self.run_mode([("config", {"type": "config"})])
+        self.assertEqual(res, "idle")
+        self.assertEqual(link.sent, [])
+
+
 if __name__ == "__main__":
     unittest.main()

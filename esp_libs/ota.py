@@ -38,7 +38,10 @@ MANIFEST = "ota_manifest.json"
 NEW_DIR = "ota_new"
 OLD_DIR = "ota_old"
 
+ROOT = ""                 # Wurzel fuer Receiver/Guard im Sender (Tests: Temp-Dir)
 RX_TIMEOUT_MS = 30000     # Update-Modus endet ohne gueltige ota_*-Nachricht
+TRIAL_CONFIRM_MS = 20000  # Probe gilt nach 20 s mit bestaetigten Sends als bestanden
+TRIAL_MAX_MS = 60000      # unbestaetigte Probe: Sender startet nach 60 s neu
 FREE_MARGIN = 16384       # Flash-Reserve ueber die Paketgroesse hinaus
 MAX_NAME = 32
 
@@ -173,8 +176,9 @@ class OtaReceiver:
        active              -> Update-Modus (Aufrufer pausiert Telemetrie)
        reboot_requested    -> nach erfolgreichem ota_end: bitte neu starten"""
 
-    def __init__(self, root=""):
+    def __init__(self, root="", dev="kart"):
         self.root = root
+        self.dev = dev
         self.active = False
         self.reboot_requested = False
         self._last_rx = 0
@@ -228,7 +232,7 @@ class OtaReceiver:
         else:
             st = "ok"
         v = sys.implementation.version
-        d = {"type": "ota_info", "id": m["id"], "lbl": m["lbl"], "st": st,
+        d = {"type": "ota_info", "dev": self.dev, "id": m["id"], "lbl": m["lbl"], "st": st,
              "mpy": "%d.%d" % (v[0], v[1]), "free": free_bytes(self.root)}
         if st == "rx":
             d["rid"] = self._rid
@@ -380,3 +384,64 @@ class OtaReceiver:
         self._reset()
         self.active = False
         return self._ack("abort")
+
+
+class TrialGuard:
+    """Probelauf-Waechter im Sender. Nur aktiv, wenn beim Erzeugen der
+       Zustand "trial" ist. tick(now_ms, ok) -> "confirmed" | "reset" | None
+       ok ist klebrig: einmal True genuegt. Nach confirm_ms mit ok wird die
+       Probe bestaetigt (alte Version verworfen); ohne ok nach reset_ms
+       meldet er "reset" (Aufrufer startet neu, der Bootlader rollt zurueck).
+       reset_ms=None: nie "reset"."""
+
+    def __init__(self, root="", now_ms=0, confirm_ms=TRIAL_CONFIRM_MS,
+                 reset_ms=TRIAL_MAX_MS):
+        self.root = root
+        self.active = read_state(root) == "trial"
+        self._t0 = now_ms
+        self._confirm_ms = confirm_ms
+        self._reset_ms = reset_ms
+        self._ok = False
+
+    def tick(self, now_ms, ok):
+        if not self.active:
+            return None
+        if ok:
+            self._ok = True
+        age = _ticks_diff(now_ms, self._t0)
+        if self._ok and age >= self._confirm_ms:
+            self.active = False
+            confirm(self.root)
+            return "confirmed"
+        if not self._ok and self._reset_ms is not None and age >= self._reset_ms:
+            self.active = False
+            return "reset"
+        return None
+
+
+def run_update_mode(link, wdt, rx, ticks_ms, sleep_ms, reset):
+    """Update-Modus des Senders: Telemetrie ruht, nur ota_*-Pakete werden
+       beantwortet. -> "idle" (30 s ohne ota_*), "abort" (ota_abort).
+       Nach erfolgreichem ota_end: kurz warten, reset() aufrufen."""
+    last = ticks_ms()
+    while True:
+        if wdt:
+            wdt.feed()
+        now = ticks_ms()
+        pkt = link.recv()
+        if pkt:
+            kind, data = pkt
+            if isinstance(kind, str) and kind.startswith("ota_"):
+                last = now
+                reply = rx.handle(data, now)
+                if reply is not None:
+                    link.send_json(reply)
+                if rx.reboot_requested:
+                    sleep_ms(150)       # Antwort noch rausschicken lassen
+                    reset()
+                    return "idle"
+                if kind == "ota_abort":
+                    return "abort"
+        if rx.tick(now) or _ticks_diff(now, last) >= RX_TIMEOUT_MS:
+            return "idle"
+        sleep_ms(1)

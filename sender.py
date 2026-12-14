@@ -35,6 +35,12 @@ try:
 except ImportError:
     _HAS_CALC = False
 
+try:
+    import ota
+    _HAS_OTA = True
+except ImportError:
+    _HAS_OTA = False
+
 from config_store import Config, log, ConfigStore, handle_control
 from imu_task import IMU
 from gps_task import GPS
@@ -317,6 +323,13 @@ def main():
     gc.collect()
     log("init", "Heap frei nach Boot:", gc.mem_free(), "Bytes")
 
+    # Update aus der App (ota.py): Empfaenger + Probelauf-Waechter.
+    rx = guard = None
+    info_sent = False
+    if _HAS_OTA:
+        rx = ota.OtaReceiver(root=ota.ROOT, dev="kart")
+        guard = ota.TrialGuard(root=ota.ROOT, now_ms=utime.ticks_ms())
+
     # Lokaler Zustand
     last_send = utime.ticks_ms()
     imu_was_calibrating = False
@@ -345,7 +358,17 @@ def main():
             # Ein unbrauchbares Steuerpaket darf die Hauptschleife nie
             # beenden -- sonst startet der Watchdog das Kart mitten im Rennen neu.
             try:
-                handle_control(pkt, link, rpm_counter, cfg_store, imu)
+                if rx is not None and pkt[0].startswith("ota_"):
+                    reply = rx.handle(pkt[1], now)
+                    if reply is not None:
+                        link.send_json(reply)
+                    if rx.active:
+                        # Update-Modus: Telemetrie ruht bis Ende/Timeout.
+                        ota.run_update_mode(link, wdt, rx, utime.ticks_ms,
+                                            utime.sleep_ms, reset)
+                        last_send = utime.ticks_ms()
+                else:
+                    handle_control(pkt, link, rpm_counter, cfg_store, imu)
             except Exception as e:             # noqa: BLE001
                 log("config", "Steuerpaket verworfen:", e)
 
@@ -405,6 +428,19 @@ def main():
             if mt is not None:
                 packet["mtemp"] = mt                          # MPU-Temp degC
             tx_ok = link.send(packet)
+
+            # OTA: Version einmal nach dem ersten bestaetigten Paket melden,
+            # Probelauf bestaetigen oder bei Funkstille zurueckrollen lassen.
+            if rx is not None:
+                if tx_ok and not info_sent:
+                    info_sent = True
+                    link.send_json(rx.info())
+                verdict = guard.tick(utime.ticks_ms(), tx_ok)
+                if verdict == "confirmed":
+                    link.send_json(rx.info())
+                elif verdict == "reset":
+                    log("ota", "Probe ohne Funk -- Neustart fuer Rueckfall")
+                    reset()
 
             # LED
             led.update(tx_ok, gps.fix)
