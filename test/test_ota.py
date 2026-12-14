@@ -107,6 +107,13 @@ class TestOtaBasics(_Tmp):
                     free=99999999)
         self.assertLessEqual(len(compact(info)), 250)
 
+    def test_info_mit_dev_und_maximalen_feldern_passt_ins_budget(self):
+        info = ota.OtaReceiver(self.root, dev="bridge").info()
+        info.update(id="f" * 16, lbl="L" * 20, st="rx", rid="f" * 16, i=99, o=999999,
+                    mpy="1.28", free=99999999)
+        self.assertEqual(info["dev"], "bridge")
+        self.assertLessEqual(len(compact(info)), 250)
+
 
 class TestOtaTransfer(_Tmp):
     def setUp(self):

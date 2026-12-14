@@ -249,6 +249,32 @@ class SenderOta(unittest.TestCase):
         self.assertEqual(infos[0][1]["st"], "trial")
         self.assertEqual(infos[1][1]["st"], "ok")
 
+    def _patch(self, obj, name, fn):
+        orig = getattr(obj, name)
+        setattr(obj, name, fn)
+        self.addCleanup(setattr, obj, name, orig)
+
+    @staticmethod
+    def _boom(*a, **k):
+        raise OSError("kaputt")
+
+    def test_ota_fehler_beenden_die_hauptschleife_nicht(self):
+        self._patch(ota.OtaReceiver, 'info', self._boom)
+        self._patch(ota, 'confirm', self._boom)
+        seen = self.run_sender(until_ms=25000, trial=True)
+        self.assertGreater(len(self.frames(seen)), 100)
+        self.assertEqual(self.jsons(seen, "ota_info"), [])
+
+    def test_fehler_beim_ota_init_laesst_telemetrie_laufen(self):
+        self._patch(ota.OtaReceiver, '__init__', self._boom)
+        seen = self.run_sender(until_ms=3000)
+        self.assertGreater(len(self.frames(seen)), 10)
+
+    def test_reset_trotz_info_fehler(self):
+        self._patch(ota.OtaReceiver, 'info', self._boom)
+        with self.assertRaises(SystemExit):
+            self.run_sender(until_ms=120000, trial=True, fail=10 ** 6)
+
     def test_probe_ohne_funk_startet_neu(self):
         with self.assertRaises(SystemExit) as cm:
             self.run_sender(until_ms=120000, trial=True, fail=10 ** 6)

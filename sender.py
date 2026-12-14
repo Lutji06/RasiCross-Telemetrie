@@ -327,8 +327,12 @@ def main():
     rx = guard = None
     info_sent = False
     if _HAS_OTA:
-        rx = ota.OtaReceiver(root=ota.ROOT, dev="kart")
-        guard = ota.TrialGuard(root=ota.ROOT, now_ms=utime.ticks_ms())
+        try:
+            rx = ota.OtaReceiver(root=ota.ROOT, dev="kart")
+            guard = ota.TrialGuard(root=ota.ROOT, now_ms=utime.ticks_ms())
+        except Exception as e:             # noqa: BLE001
+            log("ota", "Init fehler, OTA aus:", e)
+            rx = guard = None
 
     # Lokaler Zustand
     last_send = utime.ticks_ms()
@@ -431,14 +435,22 @@ def main():
 
             # OTA: Version einmal nach dem ersten bestaetigten Paket melden,
             # Probelauf bestaetigen oder bei Funkstille zurueckrollen lassen.
+            # Fehler hier duerfen die Hauptschleife nie beenden.
             if rx is not None:
-                if tx_ok and not info_sent:
-                    info_sent = True
-                    link.send_json(rx.info())
-                verdict = guard.tick(utime.ticks_ms(), tx_ok)
-                if verdict == "confirmed":
-                    link.send_json(rx.info())
-                elif verdict == "reset":
+                verdict = None
+                try:
+                    if tx_ok and not info_sent:
+                        info_sent = True
+                        link.send_json(rx.info())
+                except Exception as e:     # noqa: BLE001
+                    log("ota", "Info fehler:", e)
+                try:
+                    verdict = guard.tick(utime.ticks_ms(), tx_ok)
+                    if verdict == "confirmed":
+                        link.send_json(rx.info())
+                except Exception as e:     # noqa: BLE001
+                    log("ota", "Probe fehler:", e)
+                if verdict == "reset":
                     log("ota", "Probe ohne Funk -- Neustart fuer Rueckfall")
                     reset()
 
