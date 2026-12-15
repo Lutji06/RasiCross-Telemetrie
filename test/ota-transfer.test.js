@@ -20,7 +20,7 @@ function makeFiles() {
 }
 
 // Spiegel von esp_libs/ota.py (OtaReceiver) -- gleiche Ack-Semantik.
-function fakeDevice({ dropEvery = 0, loseSessionAt = 0, rollback = false, free = 1e9, dev = 'kart' } = {}) {
+function fakeDevice({ dropEvery = 0, loseSessionAt = 0, rollback = false, free = 1e9, dev = 'kart', loseEndAck = false, stateOnData = false } = {}) {
   const d = {
     rid: '', n: 0, sz: 0, files: [], bufs: [], cur: 0, declared: 0, active: false,
     state: 'ok', installed: { id: 'oldoldoldoldold0', lbl: 'v1' }, pending: null,
@@ -39,6 +39,7 @@ function fakeDevice({ dropEvery = 0, loseSessionAt = 0, rollback = false, free =
     switch (m.type) {
       case 'ota_info': return info();
       case 'ota_begin': {
+        if (d.state === 'ready' || d.state === 'trial') return ack('begin', 'state');
         if (m.id === d.rid && d.rid) { d.active = true; return ack('begin'); }
         reset(); d.active = false;
         if (free < m.sz + 16384) return ack('begin', 'space');
@@ -56,6 +57,7 @@ function fakeDevice({ dropEvery = 0, loseSessionAt = 0, rollback = false, free =
       case 'ota_data': {
         if (!d.active || !d.files.length) return ack('data', 'state');
         d.dataSeen++;
+        if (stateOnData) return ack('data', 'state');
         if (loseSessionAt && d.dataSeen === loseSessionAt && !d.lost) {
           d.lost = true; reset(); d.active = false; return ack('data', 'state');
         }
@@ -75,6 +77,7 @@ function fakeDevice({ dropEvery = 0, loseSessionAt = 0, rollback = false, free =
         }
         d.received = Object.fromEntries(d.files.map((f, k) => [f[0], new Uint8Array(Buffer.concat(d.bufs[k]))]));
         d.state = 'ready'; d.active = false;
+        if (loseEndAck) { d.reboot(); return null; }
         return ack('end');
       }
       case 'ota_abort': reset(); d.active = false; return ack('abort');
@@ -319,4 +322,29 @@ test('veraltetes data-Ack wird ignoriert', () => {
   const n = s.out.length;
   s.t.handle({ type: 'ota_ack', s: 'data', i: s.out[0].i, o: s.out[0].o, from_mac: MAC });
   assert.equal(s.out.length, n);
+});
+
+test('end-Ack geht verloren', () => {
+  const s = setup({ loseEndAck: true });
+  s.t.start();
+  s.run();
+  assert.equal(s.dev.state, 'trial');
+  assert.equal(s.t.phase, 'reboot');
+  s.dev.confirm();
+  s.reply(s.dev.receive({ type: 'ota_info' }));
+  assert.equal(s.t.phase, 'done');
+  assert.deepEqual(s.t.result, { ok: true });
+});
+
+test('dauerhaftes state auf data endet failed', () => {
+  const s = setup({ stateOnData: true });
+  s.t.start();
+  let msgs = 0;
+  for (let k = 0; k < 2000 && s.t.phase !== 'failed'; k++) {
+    while (s.out.length) { msgs++; s.reply(s.dev.receive(s.out.shift())); }
+    s.clock.t += 801; s.t.tick();
+  }
+  assert.equal(s.t.phase, 'failed');
+  assert.ok(['state', 'timeout'].includes(s.t.result.code));
+  assert.ok(msgs < 200, String(msgs));
 });

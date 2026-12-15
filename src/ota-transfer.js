@@ -134,6 +134,14 @@ export function createTransfer(opts) {
     if (!step || d.s !== step.s) return true;
     const e = d.e;
     if (e && e !== 'gap') {
+      if (e === 'state' && step.s === 'end') {
+        // Das end-Ack ging verloren und das Geraet ist schon neu gestartet:
+        // ota_info entscheidet.
+        retries = 0;
+        enterReboot();
+        onUpdate(t);
+        return true;
+      }
       if (e === 'state' && step.s !== 'begin') {
         // Sitzung verloren (Neustart/Timeout): neu beginnen; der Zaehler
         // laeuft weiter, damit eine Endlosschleife irgendwann scheitert.
@@ -157,7 +165,7 @@ export function createTransfer(opts) {
     }
     if (step.s === 'abort') return true;
     setProgress(d.i, d.o);
-    if (acked > before || stepBefore === 'file') retries = 0;
+    if (acked > before) retries = 0;
     if (stepBefore === 'file' && d.i < list.length) sendData(d.i, d.o); else follow(d.i, d.o);
     onUpdate(t);
     return true;
@@ -177,7 +185,11 @@ export function createTransfer(opts) {
     if (!step || !last) return;
     if (n - sentAt >= ackTimeoutMs) {
       retries++;
-      if (retries >= maxRetries) { fail('timeout'); return; }
+      if (retries >= maxRetries) {
+        // Nach gesendetem ota_end kann das Geraet schon neu gestartet sein.
+        if (step.s === 'end') { retries = 0; enterReboot(); onUpdate(t); } else fail('timeout');
+        return;
+      }
       sentAt = n;
       emit(last);
     }

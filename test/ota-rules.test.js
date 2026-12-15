@@ -43,6 +43,12 @@ test('deviceStatus liefert je key den Text', () => {
   assert.deepEqual(deviceStatus({ id: 'b', lbl: 'v1', st: 'ok', mpy: '1.27' }, MAN), { key: 'mpy', text: 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren' });
 });
 
+test('deviceStatus: rolledback hat Vorrang vor mpy', () => {
+  const r = deviceStatus({ id: 'b', lbl: 'v1', st: 'rolledback', mpy: '1.27' }, MAN);
+  assert.equal(r.key, 'rolledback');
+  assert.equal(deviceStatus({ id: 'b', lbl: 'v1', st: 'trial', mpy: '1.27' }, MAN).key, 'trial');
+});
+
 test('warnings', () => {
   assert.deepEqual(warnings({ battWarn: 0, speed: 0 }), []);
   assert.deepEqual(warnings({ battWarn: 1, speed: 0 }), ['Akku auf Warnstufe — bricht die Spannung ein, bleibt die alte Software erhalten.']);

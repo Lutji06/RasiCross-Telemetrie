@@ -11,12 +11,12 @@ export function mpyCompatible(dev, pkg) {
 
 export function deviceStatus(info, manifest) {
   if (!info) return { key: 'unknown', text: 'Software-Stand unbekannt' };
-  if (manifest && !mpyCompatible(info.mpy, manifest.micropython)) {
-    return { key: 'mpy', text: 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren' };
-  }
   if (info.st === 'trial' || info.st === 'ready') return { key: 'trial', text: 'Neue Version startet …' };
   if (info.st === 'rolledback') {
     return { key: 'rolledback', text: `Letztes Update zurückgerollt — läuft auf ${info.lbl || '?'}` };
+  }
+  if (manifest && !mpyCompatible(info.mpy, manifest.micropython)) {
+    return { key: 'mpy', text: 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren' };
   }
   if (manifest && info.id !== manifest.id) {
     return { key: 'update', text: `Update verfügbar: ${info.lbl || '?'} → ${manifest.label}` };
