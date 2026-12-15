@@ -1,0 +1,49 @@
+// ============================================================
+//  RasiCross — ota-rules.js  (Sperrregeln fuer das ESP-Update)
+// ============================================================
+//  Reines Modul -- kein DOM, keine Seiteneffekte. Entscheidet, ob ein
+//  Update gestartet werden darf, und formuliert Status und Warnungen.
+// ============================================================
+
+export function mpyCompatible(dev, pkg) {
+  return typeof dev === 'string' && dev !== '' && dev === pkg;
+}
+
+export function deviceStatus(info, manifest) {
+  if (!info) return { key: 'unknown', text: 'Software-Stand unbekannt' };
+  if (manifest && !mpyCompatible(info.mpy, manifest.micropython)) {
+    return { key: 'mpy', text: 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren' };
+  }
+  if (info.st === 'trial' || info.st === 'ready') return { key: 'trial', text: 'Neue Version startet …' };
+  if (info.st === 'rolledback') {
+    return { key: 'rolledback', text: `Letztes Update zurückgerollt — läuft auf ${info.lbl || '?'}` };
+  }
+  if (manifest && info.id !== manifest.id) {
+    return { key: 'update', text: `Update verfügbar: ${info.lbl || '?'} → ${manifest.label}` };
+  }
+  return { key: 'current', text: `Aktuell (${info.lbl})` };
+}
+
+export function blockReason(c) {
+  if (c.demo) return 'Im Demo-Modus nicht verfügbar';
+  if (!c.connected) return 'Bridge nicht verbunden';
+  if (!c.manifest) return 'Diese App-Version enthält kein Firmware-Paket';
+  if (c.raceStatus === 'running' || c.raceStatus === 'paused') return 'Während eines Rennens gesperrt';
+  if (c.busy) return 'Es läuft bereits ein Update';
+  if (!c.isBridge && !c.bridgeOta) return 'Erst die Bridge aktualisieren (einmalig per Kabel, siehe Anleitung)';
+  if (!c.isBridge && !c.online) return 'Kart nicht verbunden';
+  if (!c.info) return 'Software zu alt für Funk-Update — einmalig per Kabel installieren (siehe Anleitung)';
+  if (!mpyCompatible(c.info.mpy, c.manifest.micropython)) {
+    return 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren';
+  }
+  return null;
+}
+
+export function warnings({ battWarn, speed }) {
+  const w = [];
+  if (battWarn >= 1) w.push('Akku auf Warnstufe — bricht die Spannung ein, bleibt die alte Software erhalten.');
+  if (speed > 0) w.push('Das Kart fährt gerade.');
+  return w;
+}
+
+export default { mpyCompatible, deviceStatus, blockReason, warnings };
