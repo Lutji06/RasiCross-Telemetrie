@@ -602,6 +602,21 @@ class BridgeOta(unittest.TestCase):
         err = next(m for m in cap.json() if m.get('type') == 'bridge_error')
         self.assertEqual(err['error'], "ota_failed")
 
+    def test_dauerfehler_im_ota_tick_meldet_nur_einmal(self):
+        _mod, b, _stdin, _boot = self._boot()
+        orig = ota.OtaReceiver.tick
+
+        def boom(*a, **k):
+            raise OSError("kaputt")
+        ota.OtaReceiver.tick = boom
+        self.addCleanup(setattr, ota.OtaReceiver, 'tick', orig)
+        with _Capture() as cap:
+            for _ in range(50):
+                b._ota_tick()
+        errs = [m for m in cap.json() if m.get('type') == 'bridge_error']
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(errs[0]['error'], "ota_failed")
+
     def test_zu_lange_ota_zeile_wird_abgelehnt(self):
         _mod, b, stdin, _boot = self._boot()
         msg = {"type": "ota_data", "target_mac": self.MAC, "i": 0, "o": 0,

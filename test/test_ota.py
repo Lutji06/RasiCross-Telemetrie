@@ -39,6 +39,12 @@ def compact(obj):
     return json.dumps(obj, separators=(",", ":"))
 
 
+def as_device_sends(obj):
+    """So serialisiert das Geraet seine Antworten: ujson.dumps mit den
+    Standard-Trennern (", " und ": ") -- laenger als kompaktes JSON."""
+    return json.dumps(obj)
+
+
 def send_package(rx, files, pkg_id=PKG, chunk=120, lbl="2.1.0"):
     """begin + je Datei file/data -- ohne ota_end. Gibt alle Antworten zurueck."""
     acks = [rx.handle({"type": "ota_begin", "id": pkg_id, "lbl": lbl,
@@ -105,14 +111,16 @@ class TestOtaBasics(_Tmp):
         info = ota.OtaReceiver(self.root).info()
         info.update(id="f" * 16, lbl="99.99.99", st="rx", rid="f" * 16, i=99, o=999999,
                     free=99999999)
-        self.assertLessEqual(len(compact(info)), 250)
+        self.assertLessEqual(len(as_device_sends(info)), 250)
 
     def test_info_mit_dev_und_maximalen_feldern_passt_ins_budget(self):
         info = ota.OtaReceiver(self.root, dev="bridge").info()
         info.update(id="f" * 16, lbl="L" * 20, st="rx", rid="f" * 16, i=99, o=999999,
                     mpy="1.28", free=99999999)
         self.assertEqual(info["dev"], "bridge")
-        self.assertLessEqual(len(compact(info)), 250)
+        self.assertLessEqual(len(as_device_sends(info)), 250)
+        info["dev"] = "kart"
+        self.assertLessEqual(len(as_device_sends(info)), 250)
 
 
 class TestOtaTransfer(_Tmp):
@@ -363,8 +371,10 @@ class TestOtaTransfer(_Tmp):
             "target_mac": TARGET})), 250)
         acks = send_package(self.rx, {"app.mpy": os.urandom(500)})
         acks.append(self.rx.handle({"type": "ota_end"}, 0))
+        acks.append(self.rx._ack("data", "space", 99))
         for a in acks:
-            self.assertLessEqual(len(compact(a)), 250)
+            a = dict(a, o=999999)
+            self.assertLessEqual(len(as_device_sends(a)), 250)
 
     def test_foreign_type_returns_none(self):
         self.assertIsNone(self.rx.handle({"type": "config"}, 0))

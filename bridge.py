@@ -365,6 +365,7 @@ class Bridge:
         # darf die Bridge nie am Start hindern.
         self.ota = self.trial = None
         self.pkg = ""
+        self._ota_tick_err = False   # Fehler im OTA-Tick nur EINMAL melden
         if _HAS_OTA:
             try:
                 self.ota = ota.OtaReceiver(root=ota.ROOT, dev="bridge")
@@ -422,7 +423,9 @@ class Bridge:
             utime.sleep_ms(Config.LOOP_SLEEP_MS)
 
     def _ota_tick(self):
-        """Update-Timeout und Probelauf. Fehler hier beenden die Schleife nie."""
+        """Update-Timeout und Probelauf. Fehler hier beenden die Schleife nie.
+        Ein dauerhafter Fehler wird nur einmal gemeldet -- sonst flutet
+        jeder Schleifendurchlauf (alle paar ms) die USB-Leitung."""
         if self.ota is None:
             return
         try:
@@ -431,8 +434,10 @@ class Bridge:
             if self.trial.tick(now, self.usb_seen) == "confirmed":
                 jprint(self.ota.info())
         except Exception as e:
-            jprint({"type": "bridge_error", "error": "ota_failed",
-                    "detail": str(e)})
+            if not self._ota_tick_err:
+                self._ota_tick_err = True
+                jprint({"type": "bridge_error", "error": "ota_failed",
+                        "detail": str(e)})
 
     # ── Status-Aktualisierungen (LED + Stats-Tick) ────────────────────────
 
