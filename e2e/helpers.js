@@ -16,7 +16,12 @@ const CONSOLE_ERROR_ALLOWLIST = [];
 async function launchApp() {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'rasicross-e2e-'));
   const app = await electron.launch({
-    args: ['.'].concat(process.env.CI ? ['--no-sandbox'] : []),
+    // CI (Xvfb, keine GPU): seit Electron 45 legt Chromium ohne GPU keinen
+    // WebGL-Kontext mehr an -> three.js loggt console.error. SwiftShader
+    // (Software-WebGL) explizit erlauben.
+    args: ['.'].concat(process.env.CI
+      ? ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+      : []),
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, { RASI_TEST_USERDATA: userData }),
   });
