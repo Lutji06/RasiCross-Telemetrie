@@ -5,6 +5,8 @@ Sie liefern die Schnittstellen für die Sensoren.
 
 ## Was du brauchst
 
+Diese Quelldateien liegen in diesem Ordner bzw. im Projekt. Du kopierst sie **nicht von Hand**: `npm run build:fw` kompiliert sie zu einem Paket, `scripts/esp_install.py` spielt es auf den ESP (Abschnitt 3). Die Liste zeigt nur, was wohin gehört.
+
 ### Auf BEIDEN ESPs (Sender + Bridge)
 - **`frame.py`** — Binär-Protokoll-Codec (Pflicht! Ohne sie startet die Bridge nicht und der Sender sendet keine Telemetrie)
 
@@ -35,7 +37,7 @@ Download: https://micropython.org/download/ESP32_GENERIC/
 
 **Wichtig: MicroPython Version 1.21 oder neuer** — `espnow` und die RSSI-Auswertung (`peers_table`) sind erst ab dieser Version dabei.
 
-### 2. Programme vorkompilieren (mpy-cross) — PFLICHT ab MicroPython 1.28
+### 2. Programme bauen (`npm run build:fw`, kompiliert mit mpy-cross)
 
 `sender.py` und `bridge.py` dürfen **nicht mehr als `.py` direkt aufs Gerät**.
 Grund: MicroPython kompiliert `main.py` beim Boot auf dem Chip. Bei so
@@ -80,11 +82,16 @@ drücken und in den ersten ~2 s in einem seriellen Terminal mehrfach
 Strg-C senden — das unterbricht `main.py`, bevor der Watchdog scharf
 wird. Danach funktioniert mpremote wieder.
 
-### 4. Mit Thonny (GUI)
-1. Thonny öffnen, ESP32 als Interpreter wählen
-2. Linke Seite: Datei-Browser auf dem ESP32
-3. Diese Dateien per Drag-and-Drop ins ESP32-Root kopieren
-4. ESP32 reset (RESET-Taste oder Thonny → Stop/Restart backend)
+### 4. Thonny (GUI) — nur für lose Experimente
+
+Nicht für ein Gerät im Einsatz. Ein Gerät, das per Thonny bespielt wurde,
+lässt sich nicht aus der App aktualisieren. Dafür gilt:
+
+- **Keine `.py`-Bibliotheken** aufs Gerät: Eine `x.py` hat beim Import Vorrang vor `x.mpy`, spätere Updates hätten keine Wirkung.
+- **Kein `sender.py`/`bridge.py` als `.py`**: sonst die WiFi-OOM-Bootschleife (siehe Abschnitt 2).
+- **Kein `main.py` ohne Stub und Manifest**: Ohne `main_stub.py` als `main.py` und `ota_manifest.json` klappt das Funk-Update nicht.
+
+Für den Einsatz immer `python scripts/esp_install.py <sender|bridge> <PORT>` (Abschnitt 3).
 
 ## Update-Ablage auf dem Gerät (Phase 72)
 

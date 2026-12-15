@@ -23,7 +23,7 @@ Verbindungsseite → Zeile der Bridge.
 
 ## Unterbrechungen
 
-- [ ] **Stecker mitten im Update ziehen** (Kart-Strom weg während der Übertragung). Erwartung: Kart startet mit der alten Version, App zeigt Fehler/Abbruch; erneutes „Aktualisieren“ klappt (Übertragung beginnt nach Geräteneustart von vorn).
+- [ ] **Stecker mitten im Update ziehen** (Kart-Strom weg während der Übertragung). Erwartung: Kart startet mit der alten Version, App zeigt Fehler/Abbruch; erneutes „Aktualisieren“ klappt. Da das Kart dabei neu gestartet ist, beginnt die Übertragung von vorn; bei einer bloßen Funk- oder USB-Unterbrechung ohne Geräteneustart würde sie dagegen an der alten Stelle fortgesetzt.
 - [ ] **Stecker im Neustart ziehen** (nach der Übertragung, während umgeschaltet wird). Erwartung: Beim nächsten Einschalten wird das Umschalten zu Ende geführt; das Kart läuft danach mit der neuen oder (unbestätigt) wieder der alten Version, nie mit einem halben Stand.
 - [ ] **Kaputtes Paket:** absichtlich eine Version mit Fehler bauen (z. B. `raise Exception()` am Anfang von `sender.py`, dann `npm run build:fw`). Update starten. Erwartung: Neue Version bestätigt sich nicht, spätestens nach 60 s ohne Bestätigung startet das Kart neu und der Bootlader rollt automatisch auf die alte Version zurück; Kart sendet wieder, App zeigt die alte Version.
 - [ ] **Bridge ohne Bestätigung:** kaputte Bridge-Version. Erwartung: Ohne USB-Zeile in der Probezeit Rückfall beim nächsten Start.

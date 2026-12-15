@@ -210,7 +210,7 @@ export function isKartUpdating(mac) {
 export function otaSectionMarkup() {
   return '<section class="settings-group active" id="kartOtaPanel" style="margin-top:14px">'
     + '<header class="settings-group-head">'
-    +   '<div><h2 class="settings-group-title">Software</h2><p class="settings-group-sub">Update des Sender-ESP per Funk</p></div>'
+    +   '<div><h2 class="settings-group-title">Kart-Software</h2><p class="settings-group-sub">Update des Sender-ESP per Funk</p></div>'
     + '</header>'
     + '<p id="otaState" class="settings-block-note"></p>'
     + '<progress id="otaProg" max="1" value="0" hidden></progress>'
