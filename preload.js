@@ -28,6 +28,11 @@ contextBridge.exposeInMainWorld("rasiKart", {
   clearKartModel: ()      => ipcRenderer.invoke("rasi-kart:clear"),
 });
 
+contextBridge.exposeInMainWorld("rasiFirmware", {
+  manifest: (device) => ipcRenderer.invoke("rasi-fw:manifest", device),
+  files:    (device) => ipcRenderer.invoke("rasi-fw:files", device),
+});
+
 contextBridge.exposeInMainWorld("rasiUpdate", {
   check:    () => ipcRenderer.invoke("rasi-update:check"),
   install:  () => ipcRenderer.invoke("rasi-update:install"),

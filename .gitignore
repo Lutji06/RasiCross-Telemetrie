@@ -28,6 +28,7 @@ Thumbs.db
 test-results/
 playwright-report/
 release/
+build/
 
 # Screenshot-Baselines (Phase 49): nur die Linux-(CI-)Baselines sind
 # versioniert; lokale Windows-Baselines bleiben privat.

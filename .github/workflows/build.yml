@@ -73,6 +73,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build ESP firmware packages (mpy-cross)
+        run: |
+          pip install mpy-cross==1.28.0.post2
+          python scripts/build_esp_fw.py
+
       - name: Build
         run: npm run ${{ matrix.build_cmd }}
         env:

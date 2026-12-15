@@ -95,6 +95,48 @@ ipcMain.handle("serial:write", async (event, line) => {
 });
 
 // ──────────────────────────────────────────────────────────────
+// ESP-Firmware-Pakete (OTA): build/esp-fw/<sender|bridge>/ mit manifest.json
+// und den .mpy-Dateien. Gelesen wird nur, was im Manifest steht.
+// ──────────────────────────────────────────────────────────────
+const FW_DEVICES = ["sender", "bridge"];
+
+function fwDir(device) {
+  if (FW_DEVICES.indexOf(device) < 0) return null;
+  var root = app.isPackaged
+    ? path.join(process.resourcesPath, "esp-fw")
+    : path.join(__dirname, "build", "esp-fw");
+  return path.join(root, device);
+}
+
+async function fwManifest(device) {
+  var dir = fwDir(device);
+  if (!dir) return null;
+  try {
+    return JSON.parse(await fsp.readFile(path.join(dir, "manifest.json"), "utf8"));
+  } catch (e) {
+    return null;
+  }
+}
+
+ipcMain.handle("rasi-fw:manifest", async (event, device) => fwManifest(device));
+
+ipcMain.handle("rasi-fw:files", async (event, device) => {
+  var man = await fwManifest(device);
+  if (!man || !Array.isArray(man.files)) return null;
+  try {
+    var dir = fwDir(device);
+    var out = {};
+    for (var f of man.files) {
+      var buf = await fsp.readFile(path.join(dir, path.basename(String(f.name))));
+      out[f.name] = new Uint8Array(buf);
+    }
+    return out;
+  } catch (e) {
+    return null;
+  }
+});
+
+// ──────────────────────────────────────────────────────────────
 // 3D-Kart-Modell file I/O (Phase 12)
 // ──────────────────────────────────────────────────────────────
 function kartPaths() {

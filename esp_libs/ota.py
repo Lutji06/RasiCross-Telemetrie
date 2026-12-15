@@ -45,7 +45,7 @@ TRIAL_MAX_MS = 60000      # unbestaetigte Probe: Sender startet nach 60 s neu
 FREE_MARGIN = 16384       # Flash-Reserve ueber die Paketgroesse hinaus
 MAX_NAME = 32
 
-_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+_NAME_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 _RESERVED = ("main.py", "boot.py")     # Bootlader -- nie per Update ersetzen
 # Zustaende, in denen ein Umschalten/Rueckfall noch aussteht: kein neues Update.
 _BUSY = ("ready", "swap", "trial", "rollback", "rollback2")
@@ -65,7 +65,7 @@ def exists(path):
 
 
 def valid_name(name):
-    """Nur flache Modul-Dateien: [a-z0-9_]+ mit .mpy/.py, nie der Bootlader."""
+    """Nur flache Modul-Dateien: [A-Za-z0-9_]+ mit .mpy/.py, nie der Bootlader."""
     if not isinstance(name, str) or len(name) > MAX_NAME or name in _RESERVED:
         return False
     if name.endswith(".mpy"):

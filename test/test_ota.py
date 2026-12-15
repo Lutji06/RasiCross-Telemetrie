@@ -67,9 +67,9 @@ class _Tmp(unittest.TestCase):
 
 class TestOtaBasics(_Tmp):
     def test_valid_name(self):
-        for ok in ("app.mpy", "frame.mpy", "gps_task.mpy", "calc.py"):
+        for ok in ("app.mpy", "frame.mpy", "gps_task.mpy", "calc.py", "micropyGPS.mpy"):
             self.assertTrue(ota.valid_name(ok), ok)
-        for bad in ("main.py", "boot.py", "../x.mpy", "a/b.mpy", "App.mpy",
+        for bad in ("main.py", "boot.py", "../x.mpy", "a/b.mpy", "A-b.mpy",
                     "x.txt", "", ".mpy", "ota_manifest.json", "a" * 30 + ".mpy",
                     None, 5):
             self.assertFalse(ota.valid_name(bad), bad)
