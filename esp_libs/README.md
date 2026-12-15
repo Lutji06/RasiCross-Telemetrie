@@ -35,7 +35,7 @@ esptool.py --port COM3 --baud 460800 write_flash 0x1000 esp32-xxx.bin
 
 Download: https://micropython.org/download/ESP32_GENERIC/
 
-**Wichtig: MicroPython Version 1.21 oder neuer** — `espnow` und die RSSI-Auswertung (`peers_table`) sind erst ab dieser Version dabei.
+**Wichtig: genau MicroPython 1.28** — die Update-Pakete sind mit `mpy-cross` 1.28 gebaut und laufen nur auf dieser Grundfirmware. `scripts/esp_install.py` prüft die Version auf dem Gerät und bricht mit einem Hinweis ab, wenn sie nicht passt.
 
 ### 2. Programme bauen (`npm run build:fw`, kompiliert mit mpy-cross)
 
@@ -66,10 +66,15 @@ python scripts/esp_install.py bridge COM4
 python scripts/esp_install.py sender COM3
 ```
 
-Das Skript arbeitet per `mpremote`: Es löscht alte `.py`-Bibliotheken auf dem
-Gerät (eine `x.py` hätte beim Import Vorrang vor `x.mpy`), kopiert die
-Paketdateien, installiert den Bootlader `main_stub.py` als `main.py`, schreibt
-`ota_manifest.json` (die Paket-Kennung) und startet den ESP neu. Gibt es
+Das Skript arbeitet per `mpremote`: Zuerst benennt es das laufende
+`main.py` in `main_prev.py` um und startet den ESP neu — so läuft während der
+Installation kein Programm und kein Watchdog. Dann prüft es, ob auf dem Gerät
+MicroPython 1.28 läuft, und bricht sonst ab. In einer einzigen Sitzung löscht
+es alte `.py`-Dateien (eine `x.py` hätte beim Import Vorrang vor `x.mpy`, auch
+`app.py`) sowie Reste früherer Updates (`ota_state`, `ota_new/`, `ota_old/`),
+kopiert die Paketdateien und `ota_manifest.json` (die Paket-Kennung),
+installiert den Bootlader `main_stub.py` als `main.py` und startet den ESP
+neu. Jeder Fehler außer „Datei gibt es nicht“ bricht mit Meldung ab. Gibt es
 das Paket noch nicht, bricht es mit dem Hinweis auf `npm run build:fw` ab.
 Pro Kart-ESP den Aufruf mit dem jeweiligen COM-Port wiederholen.
 

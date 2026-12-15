@@ -83,7 +83,7 @@ Die Oberfläche wird mit **Vite** gebaut. Eine einzelne, direkt im Browser aufru
 
 ## Hardware
 
-**Pro Knoten (Kart und Bridge):** ESP32-Devkit (z. B. ESP32-WROOM-32) mit MicroPython 1.21+, USB-Kabel.
+**Pro Knoten (Kart und Bridge):** ESP32-Devkit (z. B. ESP32-WROOM-32) mit MicroPython **1.28**, USB-Kabel.
 
 **Zusätzlich am Kart:** Hall-Sensor (z. B. A3144) am Schwungrad (optional — Karts ohne Drehzahlsensor werden unterstützt), MPU-9250 (Beschleunigung + Gyro; ein MPU-6050 funktioniert genauso, nur die Temperaturkennlinie unterscheidet sich), GPS-Modul NEO-M8N. Die Firmware stellt es beim Start per UBX auf 5 Hz; andere NMEA-Module laufen mit ihrer Standardrate.
 
@@ -118,7 +118,7 @@ esptool.py --chip esp32 --port COM3 erase_flash
 esptool.py --chip esp32 --port COM3 --baud 460800 write_flash -z 0x1000 esp32-XXXX.bin
 ```
 
-Firmware: [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/) — **Version 1.21 oder neuer**, `espnow` und die RSSI-Auswertung gibt es erst ab dann.
+Firmware: [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/) — **genau Version 1.28**. Die vorkompilierten Update-Pakete (`.mpy`) laufen nur auf der MicroPython-Version, für die sie gebaut sind; `scripts/esp_install.py` prüft die Version vor der Installation und bricht sonst ab.
 
 ### 2. Programm bauen und einmalig installieren — Pflicht
 
