@@ -42,6 +42,18 @@ except Exception:
     except Exception:
         pass
 
+try:
+    import machine
+except Exception:
+    machine = None
+
+# Update aus der App (ota.py); fehlt das Modul, bleibt die Bridge ohne OTA.
+try:
+    import ota
+    _HAS_OTA = True
+except ImportError:
+    _HAS_OTA = False
+
 # NVS fuer persistente Peer-Liste (Kart-MAC ueberlebt Reboot)
 try:
     import esp32
@@ -309,6 +321,7 @@ class Bridge:
         self.last_hello_ms = 0
         self.last_usb_at  = 0
         self.usb_errors   = 0
+        self.usb_seen     = False  # irgendwann eine USB-Zeile erhalten
 
         # Persistente Peer-Liste: bekannte Kart-MACs ueberleben Reboot
         self.peer_store = PeerStore()
@@ -348,6 +361,21 @@ class Bridge:
             except Exception:
                 self.poll = None
 
+        # Update aus der App: Empfaenger + Probelauf-Waechter. Ein Fehler hier
+        # darf die Bridge nie am Start hindern.
+        self.ota = self.trial = None
+        self.pkg = ""
+        if _HAS_OTA:
+            try:
+                self.ota = ota.OtaReceiver(root=ota.ROOT, dev="bridge")
+                self.trial = ota.TrialGuard(root=ota.ROOT, now_ms=utime.ticks_ms(),
+                                            reset_ms=None)
+                self.pkg = ota.read_manifest(ota.ROOT)["id"]
+            except Exception as e:
+                print("[init] OTA aus:", e)
+                self.ota = self.trial = None
+                self.pkg = ""
+
         # Boot-Meldung an Dashboard
         mac = ubinascii.hexlify(self.wlan.config("mac"), ":").decode()
         jprint({
@@ -356,6 +384,8 @@ class Bridge:
             "mac":            mac,
             "channel":        Config.ESPNOW_CHANNEL,
             "return_channel": self.poll is not None,
+            "ota":            1 if self.ota else 0,
+            "pkg":            self.pkg,
         })
 
     def _stats_for(self, mac):
@@ -385,10 +415,24 @@ class Bridge:
                 self._handle_packet(host, msg)
 
             self._handle_usb()
+            self._ota_tick()
             self._send_heartbeat()
             self._send_hello()
             self._update_status()
             utime.sleep_ms(Config.LOOP_SLEEP_MS)
+
+    def _ota_tick(self):
+        """Update-Timeout und Probelauf. Fehler hier beenden die Schleife nie."""
+        if self.ota is None:
+            return
+        try:
+            now = utime.ticks_ms()
+            self.ota.tick(now)
+            if self.trial.tick(now, self.usb_seen) == "confirmed":
+                jprint(self.ota.info())
+        except Exception as e:
+            jprint({"type": "bridge_error", "error": "ota_failed",
+                    "detail": str(e)})
 
     # ── Status-Aktualisierungen (LED + Stats-Tick) ────────────────────────
 
@@ -544,6 +588,7 @@ class Bridge:
             return
 
         self.last_usb_at = utime.ticks_ms()
+        self.usb_seen = True
 
         try:
             data = ujson.loads(line)
@@ -617,6 +662,29 @@ class Bridge:
             self.kart_host = None
             self.peer_store.save_list([])
             jprint({"type": "bridge_info", "info": "karts_reset"})
+            return
+
+        # Update aus der App: mit target_mac geht die rohe Zeile ans Kart,
+        # ohne target_mac betrifft es die Bridge selbst.
+        if isinstance(t, str) and t.startswith("ota_"):
+            if data.get("target_mac"):
+                self._forward_to_kart(t, data, line)
+                return
+            if self.ota is None:
+                jprint({"type": "bridge_error", "error": "ota_unavailable"})
+                return
+            reboot = False
+            try:
+                r = self.ota.handle(data, utime.ticks_ms())
+                if r is not None:
+                    jprint(r)
+                reboot = self.ota.reboot_requested
+            except Exception as e:
+                jprint({"type": "bridge_error", "error": "ota_failed",
+                        "detail": str(e)})
+            if reboot:
+                utime.sleep_ms(150)         # Antwort noch rausschicken lassen
+                machine.reset()
             return
 
         # Steuer-Pakete an den Kart weiterleiten. WICHTIG: die rohe
@@ -700,6 +768,8 @@ class Bridge:
             "rate_hz":   host_st.packets_per_sec if host_st else 0,
             "karts":     karts,
             "usb_errors": self.usb_errors,
+            "ota":       1 if self.ota else 0,
+            "pkg":       self.pkg,
         })
 
     def _send_hello(self):

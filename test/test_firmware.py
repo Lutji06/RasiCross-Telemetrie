@@ -431,6 +431,186 @@ class Rueckkanal(unittest.TestCase):
         self.assertLessEqual(len(json.dumps(ack, separators=(',', ':'))), 250)
 
 
+class BridgeOta(unittest.TestCase):
+    """Bridge: ota_* mit target_mac roh ans Kart, ohne target_mac Eigen-Update."""
+    MAC = "de:ad:00:00:00:01"
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        self.root = tempfile.mkdtemp(prefix="rasi-bridge-ota-")
+        self._root = ota.ROOT
+        ota.ROOT = self.root
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(setattr, ota, 'ROOT', self._root)
+        nvs = sys.modules['esp32'].NVS._store
+        saved = dict(nvs)
+        nvs.clear()
+        self.addCleanup(lambda: (nvs.clear(), nvs.update(saved)))
+        utime = sys.modules['utime']
+        orig = (utime.ticks_ms, utime.sleep_ms)
+        self.addCleanup(lambda: (setattr(utime, 'ticks_ms', orig[0]),
+                                 setattr(utime, 'sleep_ms', orig[1])))
+        utime.ticks_ms = lambda: 0
+
+    def _boot(self):
+        """Bridge neu starten und die Boot-Zeile zurueckgeben."""
+        import select as _sel
+        stdin = _FakeStdin()
+
+        class FakePoll:
+            def register(self, *a, **k):
+                pass
+
+            def poll(self, t=0):
+                return [(stdin, 1)] if stdin.lines else []
+        _sel.poll = FakePoll
+        _sel.POLLIN = 1
+        with _Capture() as cap:
+            mod = _load('bridge.py', 'Bridge().run()')
+            mod.sys.stdin = stdin
+            b = mod.Bridge()
+        boot = next(m for m in cap.json() if m.get('type') == 'bridge_status')
+        return mod, b, stdin, boot
+
+    def _usb(self, b, stdin, msg):
+        raw = msg if isinstance(msg, str) else json.dumps(msg, separators=(',', ':'))
+        stdin.lines.append(raw + "\n")
+        with _Capture() as cap:
+            b._handle_usb()
+        return raw, cap
+
+    def test_status_traegt_ota_und_pkg(self):
+        _mod, b, stdin, boot = self._boot()
+        self.assertEqual(boot['ota'], 1)
+        self.assertEqual(boot['pkg'], "")
+        with _Capture() as cap:
+            b._send_status()
+        st = next(m for m in cap.json() if m.get('type') == 'bridge_status')
+        self.assertEqual((st['ota'], st['pkg']), (1, ""))
+        with open(os.path.join(self.root, "ota_manifest.json"), "w") as f:
+            json.dump({"id": "abcdef0123456789", "lbl": "x", "files": []}, f)
+        _mod, b, stdin, boot = self._boot()
+        self.assertEqual(boot['pkg'], "abcdef0123456789")
+        _raw, cap = self._usb(b, stdin, {"type": "request_status"})
+        st = next(m for m in cap.json() if m.get('type') == 'bridge_status')
+        self.assertEqual((st['ota'], st['pkg']), (1, "abcdef0123456789"))
+
+    def test_ota_mit_target_mac_geht_roh_ans_kart(self):
+        mod, b, stdin, _boot = self._boot()
+        with _Capture():
+            b._handle_packet(KART, frame.pack({"speed": 1.0}, 1))
+        b.esp.sent.clear()
+        msg = {"type": "ota_data", "target_mac": self.MAC, "i": 0, "o": 0, "d": "AAAA"}
+        raw, cap = self._usb(b, stdin, msg)
+        self.assertEqual(b.esp.sent[-1], (KART, raw))
+        self.assertEqual([m for m in cap.json() if m.get('type') == 'ota_ack'], [])
+
+    def test_ota_ohne_target_mac_ist_eigen_update(self):
+        _mod, b, stdin, _boot = self._boot()
+        _raw, cap = self._usb(b, stdin, {"type": "ota_info"})
+        info = next(m for m in cap.json() if m.get('type') == 'ota_info')
+        self.assertEqual(info['dev'], "bridge")
+        self.assertNotIn('from_mac', info)
+
+    def test_eigen_update_komplett_startet_neu(self):
+        import base64
+        import hashlib
+        _mod, b, stdin, _boot = self._boot()
+        data = b"print('neu')\n"
+        sha = hashlib.sha256(data).hexdigest()
+        lines = [
+            {"type": "ota_begin", "id": "0123456789abcdef", "lbl": "t", "n": 1,
+             "sz": len(data)},
+            {"type": "ota_file", "i": 0, "name": "neu.py", "sz": len(data), "sha": sha},
+            {"type": "ota_data", "i": 0, "o": 0,
+             "d": base64.b64encode(data).decode()},
+        ]
+        for m in lines:
+            self._usb(b, stdin, m)
+        with self.assertRaises(SystemExit) as cm:
+            _raw, cap = self._usb(b, stdin, {"type": "ota_end"})
+        self.assertEqual(str(cm.exception), "machine.reset()")
+        self.assertEqual(ota.read_state(self.root), "ready")
+
+    def test_eigen_update_letzte_zeile_ist_ack_end(self):
+        import base64
+        import hashlib
+        _mod, b, stdin, _boot = self._boot()
+        data = b"x = 1\n"
+        sha = hashlib.sha256(data).hexdigest()
+        for m in ({"type": "ota_begin", "id": "0123456789abcdef", "lbl": "t",
+                   "n": 1, "sz": len(data)},
+                  {"type": "ota_file", "i": 0, "name": "neu.py", "sz": len(data),
+                   "sha": sha},
+                  {"type": "ota_data", "i": 0, "o": 0,
+                   "d": base64.b64encode(data).decode()}):
+            self._usb(b, stdin, m)
+        stdin.lines.append('{"type":"ota_end"}\n')
+        with _Capture() as cap:
+            with self.assertRaises(SystemExit):
+                b._handle_usb()
+        last = cap.json()[-1]
+        self.assertEqual((last['type'], last['s']), ("ota_ack", "end"))
+        self.assertNotIn('e', last)
+
+    def test_ota_ack_vom_kart_kommt_mit_from_mac_durch(self):
+        _mod, b, _stdin, _boot = self._boot()
+        with _Capture():
+            b._handle_packet(KART, frame.pack({"speed": 1.0}, 1))
+        ack = json.dumps({"type": "ota_ack", "s": "begin", "i": 0, "o": 0})
+        with _Capture() as cap:
+            b._handle_packet(KART, ack)
+        out = next(m for m in cap.json() if m.get('type') == 'ota_ack')
+        self.assertEqual(out['from_mac'], self.MAC)
+
+    def test_probe_bestaetigt_nach_usb_zeile(self):
+        ota.write_state(self.root, "trial")
+        _mod, b, stdin, _boot = self._boot()
+        utime = sys.modules['utime']
+        clock = {'ms': 0}
+
+        class Stop(Exception):
+            pass
+
+        def sleep_ms(ms):
+            clock['ms'] += 10
+            if clock['ms'] > 25000:
+                raise Stop()
+        utime.ticks_ms = lambda: clock['ms']
+        utime.sleep_ms = sleep_ms
+        stdin.lines.append('{"type":"request_status"}\n')
+        with _Capture() as cap:
+            try:
+                b.run()
+            except Stop:
+                pass
+        self.assertEqual(ota.read_state(self.root), "")
+        infos = [m for m in cap.json() if m.get('type') == 'ota_info']
+        self.assertTrue(infos)
+        self.assertEqual(infos[-1]['st'], "ok")
+
+    def test_ota_fehler_beenden_die_schleife_nicht(self):
+        _mod, b, stdin, _boot = self._boot()
+        orig = ota.OtaReceiver.handle
+
+        def boom(*a, **k):
+            raise OSError("kaputt")
+        ota.OtaReceiver.handle = boom
+        self.addCleanup(setattr, ota.OtaReceiver, 'handle', orig)
+        _raw, cap = self._usb(b, stdin, {"type": "ota_info"})
+        err = next(m for m in cap.json() if m.get('type') == 'bridge_error')
+        self.assertEqual(err['error'], "ota_failed")
+
+    def test_zu_lange_ota_zeile_wird_abgelehnt(self):
+        _mod, b, stdin, _boot = self._boot()
+        msg = {"type": "ota_data", "target_mac": self.MAC, "i": 0, "o": 0,
+               "d": "A" * 240}
+        _raw, cap = self._usb(b, stdin, msg)
+        err = next(m for m in cap.json() if m.get('type') == 'bridge_error')
+        self.assertEqual(err['error'], "payload_too_long")
+
+
 def _nmea(body):
     cs = 0
     for c in body:
