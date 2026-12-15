@@ -1,0 +1,236 @@
+// ============================================================
+//  RasiCross — ota-ui.js  (ESP-Update: Oberflaeche und Nachrichtenfluss)
+// ============================================================
+//  Genau EIN globaler Job (Kart oder Bridge). Schliessen des Kart-Fensters
+//  bricht nichts ab. Gesendet wird direkt per rasiSerial.writeLine und
+//  NICHT ueber bridgeSend, das sonst die target_mac des aktiven Karts an
+//  Bridge-Nachrichten haengt (die Transfer-Logik setzt target_mac selbst).
+//  Nur Deklarationen auf Top-Level — kein Code laeuft beim Laden.
+// ============================================================
+import { state, rcToast, rcConfirm } from './rasicross.js';
+import { activeRace } from './races.js';
+import { createTransfer } from './ota-transfer.js';
+import { deviceStatus, blockReason, warnings } from './ota-rules.js';
+
+const ONLINE_MS = 5000;     // wie conn-health OFFLINE_MS
+const INFO_RETRY_MS = 5000; // Mindestabstand zweier ota_info-Anfragen je Ziel
+
+const _infos = new Map();       // mac | 'bridge' -> ota_info
+const _askedAt = new Map();     // mac | 'bridge' -> ms
+const _manifests = { sender: null, bridge: null };
+const _bound = new Set();       // Kart-Fenster-Rekords mit OTA-Zeile
+let _bridgeOta = false;
+let _job = null;                // { device, mac, label, t, timer }
+let _inited = false;
+
+function _line(obj) {
+  try {
+    if (window.rasiSerial && window.rasiSerial.writeLine) {
+      window.rasiSerial.writeLine(JSON.stringify(obj));
+    }
+  } catch (e) { console.warn('ota send:', e); }
+}
+
+function _askInfo(mac) {
+  if (!(state.serial && state.serial.connected)) return;
+  const key = mac || 'bridge';
+  const n = Date.now();
+  if (n - (_askedAt.get(key) || 0) < INFO_RETRY_MS) return;
+  _askedAt.set(key, n);
+  _line(mac ? { type: 'ota_info', target_mac: mac } : { type: 'ota_info' });
+}
+
+function _kartOnline(mac) {
+  if (!mac || !state.karts.has(mac)) return false;
+  const last = state.karts.get(mac).connection.lastPacketAt;
+  return typeof last === 'number' && Date.now() - last <= ONLINE_MS;
+}
+
+function _ctx(device, mac) {
+  const isBridge = device === 'bridge';
+  const race = activeRace();
+  return {
+    demo: !!state.demo.running,
+    connected: !!(state.serial && state.serial.connected),
+    raceStatus: race ? race.status : null,
+    busy: !!_job,
+    isBridge,
+    bridgeOta: _bridgeOta,
+    online: isBridge ? true : _kartOnline(mac),
+    info: _infos.get(isBridge ? 'bridge' : mac) || null,
+    manifest: _manifests[device] || null,
+  };
+}
+
+// Anzeige-Zustand einer Zeile: { state, hint, btn, busy }
+function _view(device, mac) {
+  const c = _ctx(device, mac);
+  const mine = !!_job && _job.device === device && _job.mac === (mac || null);
+  const st = deviceStatus(c.info, c.manifest);
+  const reason = blockReason(c);
+  const upd = mine ? _job.t : null;
+  return {
+    state: st.text,
+    hint: mine ? '' : (reason || ''),
+    disabled: !!reason,
+    btnText: st.key === 'current' ? 'Erneut aufspielen' : 'Aktualisieren',
+    running: mine,
+    progress: upd ? upd.progress : 0,
+    phaseText: upd ? (upd.phase === 'reboot' ? 'Neustart …' : 'Übertrage …') : '',
+  };
+}
+
+function _apply(doc, p, v) {
+  const g = (s) => doc.getElementById(p + s);
+  const stEl = g('State'), btn = g('Btn'), prog = g('Prog'), cancel = g('Cancel'), hint = g('Hint');
+  if (stEl) stEl.textContent = v.running ? v.phaseText : v.state;
+  if (hint) hint.textContent = v.hint;
+  if (btn) {
+    btn.textContent = v.btnText;
+    btn.disabled = v.disabled;
+    btn.hidden = v.running;
+  }
+  if (prog) { prog.hidden = !v.running; prog.value = v.progress; }
+  if (cancel) cancel.hidden = !v.running;
+}
+
+function _renderAll() {
+  renderBridgeOta();
+  for (const r of Array.from(_bound)) {
+    if (!r.win || r.win.closed) { _bound.delete(r); continue; }
+    try { refreshOtaSection(r); } catch (e) { console.warn('ota refresh:', e); }
+  }
+}
+
+async function _loadManifests() {
+  const fw = window.rasiFirmware;
+  if (!fw) return;
+  for (const dev of ['sender', 'bridge']) {
+    try { _manifests[dev] = (await fw.manifest(dev)) || null; } catch (e) { _manifests[dev] = null; }
+  }
+  _renderAll();
+}
+
+function _finish() {
+  const j = _job;
+  if (!j) return;
+  clearInterval(j.timer);
+  _job = null;
+  const res = j.t.result || { ok: false, text: 'Abgebrochen' };
+  rcToast(res.ok ? 'Software aktualisiert: ' + j.label : res.text, 6000);
+  _infos.delete(j.mac || 'bridge');
+  _askedAt.delete(j.mac || 'bridge');
+  _askInfo(j.mac);
+  _renderAll();
+}
+
+async function _start(device, mac) {
+  const c = _ctx(device, mac);
+  const why = blockReason(c);
+  if (why) { rcToast(why, 4000); return; }
+  const ws = warnings(_warnInput(device, mac));
+  if (ws.length) {
+    const ok = await rcConfirm(ws.join('\n') + '\n\nTrotzdem aktualisieren?', 'Software-Update', 'Aktualisieren');
+    if (!ok) return;
+  }
+  if (_job) return;
+  let files;
+  try { files = await window.rasiFirmware.files(device); } catch (e) { files = null; }
+  if (!files) { rcToast('Firmware-Paket konnte nicht gelesen werden', 4000); return; }
+  const manifest = _manifests[device];
+  const t = createTransfer({
+    manifest, files, mac: device === 'bridge' ? null : mac,
+    send: _line, now: () => Date.now(),
+    onUpdate: () => { if (_job && _job.t === t && t.result) _finish(); else _renderAll(); },
+  });
+  _job = { device, mac: device === 'bridge' ? null : mac, label: manifest.label, t, timer: null };
+  _job.timer = setInterval(() => {
+    try { t.tick(); } catch (e) { console.warn('ota tick:', e); }
+    if (_job && _job.t === t && t.result) _finish();
+    else if (_job && t.phase === 'reboot') _renderAll();
+  }, 100);
+  t.start();
+  _renderAll();
+}
+
+function _warnInput(device, mac) {
+  if (device === 'bridge' || !mac || !state.karts.has(mac)) return { battWarn: 0, speed: 0 };
+  const k = state.karts.get(mac);
+  return {
+    battWarn: (k.batt && k.batt.warn) || 0,
+    speed: (k.telemetry && k.telemetry.speed) || 0,
+  };
+}
+
+function _cancel() { if (_job) _job.t.abort(); }
+
+// ---------- oeffentliche API ----------
+
+export function initOta() {
+  if (_inited) return;
+  _inited = true;
+  const btn = document.getElementById('bridgeOtaBtn');
+  if (btn) btn.onclick = () => { _start('bridge', null); };
+  const cancel = document.getElementById('bridgeOtaCancel');
+  if (cancel) cancel.onclick = _cancel;
+  _loadManifests();
+  renderBridgeOta();
+}
+
+export function handleOtaMessage(d) {
+  if (_job && _job.t.handle(d)) { _renderAll(); return true; }
+  if (d && d.type === 'ota_info') {
+    const key = (d.dev === 'bridge' || !d.from_mac) ? 'bridge' : d.from_mac;
+    _infos.set(key, d);
+    _renderAll();
+  }
+  return true;
+}
+
+export function noteBridgeStatus(d) {
+  const has = d && d.ota === 1;
+  const first = has && !_bridgeOta;
+  _bridgeOta = !!has;
+  if (has && (first || !_infos.has('bridge'))) _askInfo(null);
+  if (first) _renderAll();
+}
+
+export function isKartUpdating(mac) {
+  return !!_job && !_job.t.result && _job.mac === mac && _job.device === 'sender';
+}
+
+export function otaSectionMarkup() {
+  return '<section class="settings-group active" id="kartOtaPanel" style="margin-top:14px">'
+    + '<header class="settings-group-head">'
+    +   '<div><h2 class="settings-group-title">Software</h2><p class="settings-group-sub">Update des Sender-ESP per Funk</p></div>'
+    + '</header>'
+    + '<p id="otaState" class="settings-block-note"></p>'
+    + '<progress id="otaProg" max="1" value="0" hidden></progress>'
+    + '<div class="row" style="margin:6px 0 4px">'
+    +   '<button class="btn primary" id="otaBtn" style="flex:1">Aktualisieren</button>'
+    +   '<button class="btn ghost" id="otaCancel" style="flex:1" hidden>Abbrechen</button>'
+    + '</div>'
+    + '<p id="otaHint" style="font-family:var(--mono);font-size:11px;color:var(--mut);margin-top:6px;min-height:14px"></p>'
+    + '</section>';
+}
+
+export function bindOtaSection(r) {
+  _bound.add(r);
+  const btn = r.doc.getElementById('otaBtn');
+  if (btn) btn.onclick = () => { _start('sender', r.mac); };
+  const cancel = r.doc.getElementById('otaCancel');
+  if (cancel) cancel.onclick = _cancel;
+  if (!_infos.has(r.mac) && _kartOnline(r.mac)) _askInfo(r.mac);
+}
+
+export function refreshOtaSection(r) {
+  _apply(r.doc, 'ota', _view('sender', r.mac));
+}
+
+export function renderBridgeOta() {
+  if (typeof document === 'undefined') return;
+  _apply(document, 'bridgeOta', _view('bridge', null));
+}
+
+export default { initOta, handleOtaMessage, noteBridgeStatus, isKartUpdating,
+  otaSectionMarkup, bindOtaSection, refreshOtaSection, renderBridgeOta };

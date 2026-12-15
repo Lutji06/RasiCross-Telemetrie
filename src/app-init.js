@@ -34,6 +34,7 @@ import { $, setText,
 import RasiMotion from './motion.js';
 import { initGViewToggle, initKartModelUploader } from './kart3d-ui.js';
 import { initKartSettingsWindows } from './kart-settings-window.js';
+import { initOta } from './ota-ui.js';
 
 // ============================================================
 // 20. INIT
@@ -174,6 +175,7 @@ function init() {
   }
   // Settings tab
   initKartSettingsWindows();
+  initOta();
   $('exportAllBtn').onclick = exportAll;
   $('importAllBtn').onclick = () => $('importAllFile').click();
   $('importAllFile').onchange = e => { if (e.target.files[0]) importAll(e.target.files[0]); e.target.value = ''; };

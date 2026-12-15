@@ -266,3 +266,11 @@ select{
   .btn,.nav-item{transition:none}
 }
 
+
+/* ESP-Update: Bridge-Zeile auf der Verbindungsseite, Fortschritt im Kart-Fenster */
+.ota-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-8);margin-top:var(--sp-12)}
+.ota-state{font-family:var(--mono);font-size:var(--fs-12);color:var(--tx);flex:1 1 auto}
+.ota-hint{flex:1 0 100%;font-family:var(--mono);font-size:var(--fs-12);color:var(--mut)}
+.ota-prog{flex:1 0 100%;height:var(--sp-8)}
+#otaProg{width:100%}
+.ota-row [hidden],#kartOtaPanel [hidden]{display:none}

@@ -6,6 +6,7 @@
 // ============================================================
 import ConnHealth from './conn-health.js';
 import KartRegistry from './kart-registry.js';
+import { isKartUpdating, renderBridgeOta } from './ota-ui.js';
 import RasiKartBar from './kart-bar.js';
 import { state, $, css, esc, setText, logTime } from './rasicross.js';
 
@@ -122,6 +123,7 @@ function render() {
       const res = ConnHealth.classifyKart({
         now: now, lastPacketAt: k.connection.lastPacketAt, rssi: k.connection.rssi,
         hz: hz, gpsFix: k.gps.fix, gpsLastAt: k.gps.lastAt,
+        updating: isKartUpdating(mac),
       });
       return { mac: mac, k: k, hz: hz, res: res };
     });
@@ -153,6 +155,7 @@ function render() {
     // 4) Details-Werte (Struktur ist statisches Markup -- Selects bleiben stehen)
     const ak = state.karts.active();
     setText('connBridgeMac', (ak && ak.connection.bridgeMac) || '--');
+    renderBridgeOta();
     if (ak && ak.connection.rssi != null
         && (ak.connection.source === 'serial' || ak.connection.source === 'demo')) {
       _rssiHist.push(ak.connection.rssi);

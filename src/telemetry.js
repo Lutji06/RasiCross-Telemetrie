@@ -16,6 +16,7 @@ import RasiKartBar from './kart-bar.js';
 import RasiLapEngine from './lap-engine.js';
 import { rcToast, rcAudio } from './rasicross.js';
 import { routeConfigAck } from './kart-settings-window.js';
+import { handleOtaMessage, noteBridgeStatus } from './ota-ui.js';
 import { maybeShowEquipDialog } from './kart-equip.js';
 import { flushPendingBridge } from './karts-page.js';
 import { state, activeKart, kartFor, saveDataDebounced, kartMetaFor,
@@ -84,9 +85,12 @@ function processTelemetry(d) {
       }
       // Phase 59: Bridge erreichbar — gequeue-te forget/reset-Kommandos zustellen.
       flushPendingBridge();
+      noteBridgeStatus(d);
       RasiKartBar.render(state);
       return;
     }
+    // OTA-Antworten sind nie Telemetrie (ota_info/ota_ack, auch mit from_mac).
+    if (typeof d.type === 'string' && d.type.startsWith('ota_')) { handleOtaMessage(d); return; }
     if (d.type === 'config_ack') { routeConfigAck(d); return; }
     // Phase 59: Bridge-Meta-Zeilen ohne from_mac duerfen keinem Kart
     // (insb. nicht dem default-Bucket) zugebucht werden — sonst erscheint

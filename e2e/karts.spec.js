@@ -121,6 +121,25 @@ test('⚙-Button oeffnet Kart-Fenster; Rename im Fenster wirkt auf die Chip-Leis
   expect(errors).toEqual([]);
 });
 
+test('Demo sperrt das ESP-Update im Kart-Fenster und auf der Verbindungsseite', async () => {
+  await startDemo();
+  await page.waitForFunction(() => {
+    const h = document.getElementById('bridgeOtaHint');
+    return h && h.textContent.includes('Im Demo-Modus nicht verfügbar');
+  });
+  expect(await page.locator('#bridgeOtaBtn').isDisabled()).toBe(true);
+  await page.click('.nav-item[data-tab="karts"]');
+  await page.waitForFunction(() => document.querySelectorAll('#kartCardsList [data-action="settings"]').length >= 3);
+  const [winPage] = await Promise.all([
+    app.waitForEvent('window'),
+    page.click('#kartCardsList .kart-card:nth-child(2) [data-action="settings"]'),
+  ]);
+  await winPage.waitForSelector('#otaHint');
+  await expect(winPage.locator('#otaHint')).toContainText('Im Demo-Modus nicht verfügbar');
+  await expect(winPage.locator('#otaBtn')).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test('Fenster-Toggle wirkt nur auf sein Kart; Karte ist reine Status-Anzeige', async () => {
   await startDemo();
   await page.click('.nav-item[data-tab="karts"]');

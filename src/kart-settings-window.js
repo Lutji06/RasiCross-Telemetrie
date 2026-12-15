@@ -22,6 +22,7 @@ import RasiKartRoster from './kart-roster.js';
 import RasiKartBar from './kart-bar.js';
 import KartRegistry from './kart-registry.js';
 import { renderKartsTab, forgetKart } from './karts-page.js';
+import { otaSectionMarkup, bindOtaSection, refreshOtaSection } from './ota-ui.js';
 
 // mac -> { mac, win, doc, ackTimer, zeroBusy, lastEspUsable }
 const _wins = new Map();
@@ -116,6 +117,7 @@ function _markup() {
     +   '<div class="row" style="margin:6px 0 4px"><button class="btn primary" id="espSendBtn" style="flex:1">An ESP32 senden</button></div>'
     +   '<p id="espSendStatus" style="font-family:var(--mono);font-size:11px;color:var(--mut);margin-top:6px;text-align:center;min-height:14px"></p>'
     + '</section>'
+    + otaSectionMarkup()
     + '<section class="settings-group active" id="kartServicePanel" style="margin-top:14px">'
     +   '<header class="settings-group-head">'
     +     '<div><h2 class="settings-group-title">Wartung</h2><p class="settings-group-sub">Motorstunden &amp; Intervall</p></div>'
@@ -169,6 +171,7 @@ function openKartSettings(mac) {
   _el(r, 'kartMacText').textContent = mac;
   _bindHandlers(r);
   bindEquipSection(r);
+  bindOtaSection(r);
   _refreshWin(r);
   // Ist-Konfig anfragen — config_ack fuellt das Formular (routeConfigAck).
   if (state.serial && state.serial.connected && _liveKart(mac)) {
@@ -439,6 +442,7 @@ function _refreshWin(r) {
     _renderPalette(r);
   }
   refreshEquipSection(r);
+  refreshOtaSection(r);
   _renderCal(r, typing);
   _renderService(r, typing);
   _renderEsp(r);
