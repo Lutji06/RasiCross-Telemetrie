@@ -15,13 +15,17 @@ import { ERROR_TEXT } from './ota-transfer.js';
 
 const ONLINE_MS = 5000;     // wie conn-health OFFLINE_MS
 const INFO_RETRY_MS = 5000; // Mindestabstand zweier ota_info-Anfragen je Ziel
+const PENDING_MS = 15000;   // so lange gilt eine fehlende Antwort als "wird abgefragt"
 
 const _infos = new Map();       // mac | 'bridge' -> ota_info
 const _askedAt = new Map();     // mac | 'bridge' -> ms
+const _pendingSince = new Map(); // mac | 'bridge' -> ms der ersten offenen Anfrage
+const _stale = new Set();       // Info vorhanden, aber nach einem Update veraltet
 const _manifests = { sender: null, bridge: null };
 const _bound = new Set();       // Kart-Fenster-Rekords mit OTA-Zeile
 let _bridgeOta = false;
 let _job = null;                // { device, mac, label, t, timer }
+let _starting = false;          // _start wartet auf Rueckfrage/Dateien
 let _inited = false;
 
 function _line(obj) {
@@ -38,7 +42,29 @@ function _askInfo(mac) {
   const n = Date.now();
   if (n - (_askedAt.get(key) || 0) < INFO_RETRY_MS) return;
   _askedAt.set(key, n);
+  if (!_pendingSince.has(key)) {
+    _pendingSince.set(key, n);
+    setTimeout(_renderAll, PENDING_MS + 100);   // "wird abgefragt" laeuft ab
+  }
   _line(mac ? { type: 'ota_info', target_mac: mac } : { type: 'ota_info' });
+}
+
+// Fehlt die Info (oder ist sie veraltet/im Umschalten) und ist das Geraet
+// erreichbar: erneut fragen (Rate-Limit in _askInfo). Eine einzelne Anfrage
+// kann unterwegs verloren gehen -- die Bridge reicht sie ohne Wiederholung weiter.
+function _ensureInfo(mac, reachable) {
+  const key = mac || 'bridge';
+  if (!reachable) { _pendingSince.delete(key); return; }
+  if (_job && _job.mac === (mac || null)) return;   // die Uebertragung fragt selbst
+  const info = _infos.get(key);
+  // trial/ready sind Durchgangszustaende (Probe wird nach 20 s bestaetigt).
+  const transient = !!info && (info.st === 'trial' || info.st === 'ready');
+  if (!info || transient || _stale.has(key)) _askInfo(mac);
+}
+
+function _infoPending(key) {
+  const t0 = _pendingSince.get(key);
+  return !_infos.has(key) && t0 !== undefined && Date.now() - t0 < PENDING_MS;
 }
 
 function _kartOnline(mac) {
@@ -59,6 +85,7 @@ function _ctx(device, mac) {
     bridgeOta: _bridgeOta,
     online: isBridge ? true : _kartOnline(mac),
     info: _infos.get(isBridge ? 'bridge' : mac) || null,
+    infoPending: _infoPending(isBridge ? 'bridge' : mac),
     manifest: _manifests[device] || null,
   };
 }
@@ -67,7 +94,7 @@ function _ctx(device, mac) {
 function _view(device, mac) {
   const c = _ctx(device, mac);
   const mine = !!_job && _job.device === device && _job.mac === (mac || null);
-  const st = deviceStatus(c.info, c.manifest);
+  const st = deviceStatus(c.info, c.manifest, { pending: c.infoPending });
   const reason = blockReason(c);
   const upd = mine ? _job.t : null;
   return {
@@ -76,6 +103,7 @@ function _view(device, mac) {
     disabled: !!reason,
     btnText: st.key === 'current' ? 'Erneut aufspielen' : 'Aktualisieren',
     running: mine,
+    reboot: !!upd && upd.phase === 'reboot',
     progress: upd ? upd.progress : 0,
     phaseText: upd ? (upd.phase === 'reboot' ? 'Neustart …' : 'Übertrage …') : '',
   };
@@ -92,7 +120,8 @@ function _apply(doc, p, v) {
     btn.hidden = v.running;
   }
   if (prog) { prog.hidden = !v.running; prog.value = v.progress; }
-  if (cancel) cancel.hidden = !v.running;
+  // Im Neustart-Abschnitt gibt es nichts mehr abzubrechen.
+  if (cancel) cancel.hidden = !v.running || v.reboot;
 }
 
 function _renderAll() {
@@ -120,24 +149,32 @@ function _finish(forced) {
   state.otaUpdatingMac = null;
   const res = forced || j.t.result || { ok: false, text: 'Abgebrochen' };
   rcToast(res.ok ? 'Software aktualisiert: ' + j.label : res.text, 6000);
-  _infos.delete(j.mac || 'bridge');
+  // Bekannte Info behalten, bis die frische ota_info da ist (sonst stuende
+  // bei einer verlorenen Antwort "Software zu alt" da); bis dahin nachfragen.
+  _stale.add(j.mac || 'bridge');
   _askedAt.delete(j.mac || 'bridge');
   _askInfo(j.mac);
   _renderAll();
 }
 
 async function _start(device, mac) {
+  if (_starting || _job) return;          // Doppelklick: nur ein Start
+  _starting = true;
+  try { await _startJob(device, mac); } finally { _starting = false; }
+}
+
+async function _startJob(device, mac) {
   const c = _ctx(device, mac);
   const why = blockReason(c);
   if (why) { rcToast(why, 4000); return; }
   const ws = warnings(_warnInput(device, mac));
   if (ws.length) {
     const ok = await rcConfirm(ws.join('\n') + '\n\nTrotzdem aktualisieren?', 'Software-Update', 'Aktualisieren');
-    if (!ok) return;
+    if (!ok || _job) return;
   }
-  if (_job) return;
   let files;
   try { files = await window.rasiFirmware.files(device); } catch (e) { files = null; }
+  if (_job) return;
   if (!files) { rcToast('Firmware-Paket konnte nicht gelesen werden', 4000); return; }
   const manifest = _manifests[device];
   const t = createTransfer({
@@ -189,6 +226,8 @@ export function handleOtaMessage(d) {
   if (d && d.type === 'ota_info') {
     const key = (d.dev === 'bridge' || !d.from_mac) ? 'bridge' : d.from_mac;
     _infos.set(key, d);
+    _stale.delete(key);
+    _pendingSince.delete(key);
   }
   if (_job) _job.t.handle(d);
   _renderAll();
@@ -228,15 +267,17 @@ export function bindOtaSection(r) {
   if (btn) btn.onclick = () => { _start('sender', r.mac); };
   const cancel = r.doc.getElementById('otaCancel');
   if (cancel) cancel.onclick = _cancel;
-  if (!_infos.has(r.mac) && _kartOnline(r.mac)) _askInfo(r.mac);
+  _ensureInfo(r.mac, _kartOnline(r.mac));
 }
 
 export function refreshOtaSection(r) {
+  _ensureInfo(r.mac, !!(state.serial && state.serial.connected) && _kartOnline(r.mac));
   _apply(r.doc, 'ota', _view('sender', r.mac));
 }
 
 export function renderBridgeOta() {
   if (typeof document === 'undefined') return;
+  _ensureInfo(null, !!(state.serial && state.serial.connected) && _bridgeOta);
   _apply(document, 'bridgeOta', _view('bridge', null));
 }
 

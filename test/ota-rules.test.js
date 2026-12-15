@@ -31,6 +31,29 @@ test('blockReason: Prioritaet je Zeile', () => {
   assert.equal(blockReason({ ...OK, info: { ...OK.info, mpy: '1.27' } }), 'MicroPython auf dem Gerät passt nicht zum Paket — Grundfirmware per Kabel aktualisieren');
 });
 
+test('blockReason: Antwort auf ota_info steht noch aus', () => {
+  assert.equal(blockReason({ ...OK, info: null, infoPending: true }), 'Software-Stand wird abgefragt …');
+  assert.equal(blockReason({ ...OK, info: null, infoPending: false }), 'Software zu alt für Funk-Update — einmalig per Kabel installieren (siehe Anleitung)');
+  // Prioritaet davor bleibt: offline/Bridge alt schlagen "wird abgefragt"
+  assert.equal(blockReason({ ...OK, online: false, info: null, infoPending: true }), 'Kart nicht verbunden');
+  assert.equal(blockReason({ ...OK, bridgeOta: false, info: null, infoPending: true }), 'Erst die Bridge aktualisieren (einmalig per Kabel, siehe Anleitung)');
+  // vorhandene Info: pending spielt keine Rolle
+  assert.equal(blockReason({ ...OK, infoPending: true }), null);
+});
+
+test('deviceStatus: pending nur ohne Info', () => {
+  assert.deepEqual(deviceStatus(null, MAN, { pending: true }), { key: 'pending', text: 'Software-Stand wird abgefragt …' });
+  assert.deepEqual(deviceStatus(null, MAN, { pending: false }), { key: 'unknown', text: 'Software-Stand unbekannt' });
+  assert.equal(deviceStatus({ id: 'aaaaaaaaaaaaaaaa', lbl: 'v2', st: 'ok', mpy: '1.28' }, MAN, { pending: true }).key, 'current');
+});
+
+test('blockReason: Geraet startet neue Version -> gesperrt', () => {
+  assert.equal(blockReason({ ...OK, info: { ...OK.info, st: 'trial' } }), 'Neue Version startet …');
+  assert.equal(blockReason({ ...OK, info: { ...OK.info, st: 'ready' } }), 'Neue Version startet …');
+  assert.equal(blockReason({ ...OK, info: { ...OK.info, st: 'rolledback' } }), null);
+  assert.equal(blockReason({ ...OK, info: { ...OK.info, st: 'rx' } }), null);
+});
+
 test('deviceStatus liefert je key den Text', () => {
   assert.deepEqual(deviceStatus(null, MAN), { key: 'unknown', text: 'Software-Stand unbekannt' });
   assert.deepEqual(deviceStatus({ id: 'aaaaaaaaaaaaaaaa', lbl: 'v2', st: 'ok', mpy: '1.28' }, MAN), { key: 'current', text: 'Aktuell (v2)' });
