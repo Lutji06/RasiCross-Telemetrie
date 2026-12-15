@@ -144,8 +144,11 @@ def confirm(root=""):
     """Probe bestanden: alte Version verwerfen, Zustand loeschen."""
     if read_state(root) != "trial":
         return False
-    rmtree(join(root, OLD_DIR))
+    # Erst den Zustand loeschen, dann ota_old/: faellt der Strom dazwischen,
+    # startet der naechste Boot die neue Version (leerer Zustand) und ein
+    # halb geloeschtes ota_old/ wird nie mehr "zurueckgespielt".
     write_state(root, "")
+    rmtree(join(root, OLD_DIR))
     return True
 
 
@@ -185,8 +188,13 @@ class OtaReceiver:
         self._reset()
         # Halbe Uebertragung aus dem vorigen Lauf: verwerfen. Ein fertig
         # bereitgestelltes Paket (ready/swap) gehoert dem Bootlader.
-        if read_state(root) not in ("ready", "swap"):
+        word = read_state(root)
+        if word not in ("ready", "swap"):
             rmtree(join(root, NEW_DIR))
+        # Rest eines unterbrochenen confirm(): ohne Zustand gehoert ota_old/
+        # niemandem mehr (der Bootlader ignoriert es) -- Flash freigeben.
+        if word == "":
+            rmtree(join(root, OLD_DIR))
 
     def _reset(self):
         self._rid = ""          # ID der laufenden Uebertragung
