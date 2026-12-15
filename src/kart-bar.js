@@ -85,12 +85,13 @@ import { setLivePage } from './live-ui.js';
       const age = k.connection.lastPacketAt ? (Date.now() - k.connection.lastPacketAt) : 99999;
       const rssi = (k.connection.rssi != null) ? (k.connection.rssi + 'dBm') : '--';
       const hz = (state._kartHz && state._kartHz[mac] != null) ? state._kartHz[mac] : '--';
-      if (age > 2000) cls += ' stale';
+      const upd = state.otaUpdatingMac === mac;
+      if (age > 2000 && !upd) cls += ' stale';
       chip.className = cls;
       chip.title = mac;
       chip.innerHTML = '<button type="button" class="kart-chip-main" data-mac="' + esc(mac) + '">'
         + '<i class="kart-dot" style="background:' + esc(m.color) + '"></i><b>' + esc(m.name) + '</b>'
-        + ' <span>' + hz + 'Hz</span> <span>' + rssi + '</span>'
+        + (upd ? ' <span>wird aktualisiert</span>' : ' <span>' + hz + 'Hz</span> <span>' + rssi + '</span>')
         + (k.batt && k.batt.present ? ' <span>' + (k.batt.soc | 0) + '%</span>' : '')
         + '</button>';
       chip.querySelector('.kart-chip-main').onclick = () => {

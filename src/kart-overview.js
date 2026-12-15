@@ -76,7 +76,8 @@ import { esc } from './rasicross.js';
       const origIdx = macs.indexOf(mac);
       const m = RasiKartBar.metaFor(state, mac, origIdx);
       const age = k.connection.lastPacketAt ? (now - k.connection.lastPacketAt) : 99999;
-      const stale = age > 2000;
+      const upd = state.otaUpdatingMac === mac;
+      const stale = age > 2000 && !upd;
       const speed = (k.telemetry.speed || 0).toFixed(0);
       const rpm = Math.round(k.telemetry.rpm || 0);
       const rpmWarn = rpm >= (state.settings.rpmWarning || 9000);
@@ -98,7 +99,7 @@ import { esc } from './rasicross.js';
       const _hz = (state._kartHz && state._kartHz[mac] != null) ? state._kartHz[mac] : '--';
       const _rssi = (k.connection.rssi != null) ? (k.connection.rssi + ' dBm') : '--';
       const _batt = (k.batt && k.batt.present) ? ' · ' + (k.batt.soc | 0) + '%' : '';
-      const foot = stale
+      const foot = upd ? 'wird aktualisiert' : stale
         ? ('vor ' + Math.round(age / 1000) + ' s')
         : (_rssi + ' · ' + _hz + ' Hz' + _batt);
       // Phase 31: Positions-Badge + Gap. Phase 32: Gap·Int + Fastest-Lap-Markierung.

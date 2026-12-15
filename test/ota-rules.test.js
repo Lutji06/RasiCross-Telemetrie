@@ -55,3 +55,11 @@ test('warnings', () => {
   assert.deepEqual(warnings({ battWarn: 0, speed: 3 }), ['Das Kart fährt gerade.']);
   assert.equal(warnings({ battWarn: 2, speed: 3 }).length, 2);
 });
+
+test('shouldEndOnDisconnect: nur ausserhalb des Neustarts', async () => {
+  const { shouldEndOnDisconnect } = await import('../src/ota-rules.js');
+  assert.equal(shouldEndOnDisconnect('data', false), true);
+  assert.equal(shouldEndOnDisconnect('begin', false), true);
+  assert.equal(shouldEndOnDisconnect('reboot', false), false);
+  assert.equal(shouldEndOnDisconnect('data', true), false);
+});

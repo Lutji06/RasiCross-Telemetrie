@@ -39,6 +39,12 @@ export function blockReason(c) {
   return null;
 }
 
+// Trennt der Nutzer die Bridge mitten in der Uebertragung, endet der Job
+// sofort; im Neustart-Abschnitt nicht (die Bridge kann neu enumerieren).
+export function shouldEndOnDisconnect(phase, connected) {
+  return !connected && phase !== 'reboot';
+}
+
 export function warnings({ battWarn, speed }) {
   const w = [];
   if (battWarn >= 1) w.push('Akku auf Warnstufe — bricht die Spannung ein, bleibt die alte Software erhalten.');
@@ -46,4 +52,4 @@ export function warnings({ battWarn, speed }) {
   return w;
 }
 
-export default { mpyCompatible, deviceStatus, blockReason, warnings };
+export default { mpyCompatible, deviceStatus, blockReason, warnings, shouldEndOnDisconnect };

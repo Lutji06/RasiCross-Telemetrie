@@ -72,6 +72,8 @@ const state = {
   // beide Lese- und Schreibpfade nutzen den Selektor activeKart() (Phase 43).
   karts: KartRegistry.create(),
   activeKartMac: null,
+  // MAC des Karts, der gerade per Funk aktualisiert wird (ota-ui.js), sonst null.
+  otaUpdatingMac: null,
   // Live-Tab-Ansicht: 'single' (aktiver Kart) oder 'overview' (alle Karts).
   // Nicht persistiert; seit dem Seitenkonzept (Phase 65) aus der von
   // setLivePage() in live-ui.js gewaehlten Seite abgeleitet.

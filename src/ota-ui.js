@@ -10,7 +10,8 @@
 import { state, rcToast, rcConfirm } from './rasicross.js';
 import { activeRace } from './races.js';
 import { createTransfer } from './ota-transfer.js';
-import { deviceStatus, blockReason, warnings } from './ota-rules.js';
+import { deviceStatus, blockReason, warnings, shouldEndOnDisconnect } from './ota-rules.js';
+import { ERROR_TEXT } from './ota-transfer.js';
 
 const ONLINE_MS = 5000;     // wie conn-health OFFLINE_MS
 const INFO_RETRY_MS = 5000; // Mindestabstand zweier ota_info-Anfragen je Ziel
@@ -111,12 +112,13 @@ async function _loadManifests() {
   _renderAll();
 }
 
-function _finish() {
+function _finish(forced) {
   const j = _job;
   if (!j) return;
   clearInterval(j.timer);
   _job = null;
-  const res = j.t.result || { ok: false, text: 'Abgebrochen' };
+  state.otaUpdatingMac = null;
+  const res = forced || j.t.result || { ok: false, text: 'Abgebrochen' };
   rcToast(res.ok ? 'Software aktualisiert: ' + j.label : res.text, 6000);
   _infos.delete(j.mac || 'bridge');
   _askedAt.delete(j.mac || 'bridge');
@@ -144,7 +146,13 @@ async function _start(device, mac) {
     onUpdate: () => { if (_job && _job.t === t && t.result) _finish(); else _renderAll(); },
   });
   _job = { device, mac: device === 'bridge' ? null : mac, label: manifest.label, t, timer: null };
+  state.otaUpdatingMac = _job.mac;
   _job.timer = setInterval(() => {
+    if (_job && _job.t === t && !t.result
+        && shouldEndOnDisconnect(t.phase, !!(state.serial && state.serial.connected))) {
+      _finish({ ok: false, code: 'timeout', text: ERROR_TEXT.timeout });
+      return;
+    }
     try { t.tick(); } catch (e) { console.warn('ota tick:', e); }
     if (_job && _job.t === t && t.result) _finish();
     else if (_job && t.phase === 'reboot') _renderAll();
@@ -178,12 +186,12 @@ export function initOta() {
 }
 
 export function handleOtaMessage(d) {
-  if (_job && _job.t.handle(d)) { _renderAll(); return true; }
   if (d && d.type === 'ota_info') {
     const key = (d.dev === 'bridge' || !d.from_mac) ? 'bridge' : d.from_mac;
     _infos.set(key, d);
-    _renderAll();
   }
+  if (_job) _job.t.handle(d);
+  _renderAll();
   return true;
 }
 
@@ -196,7 +204,7 @@ export function noteBridgeStatus(d) {
 }
 
 export function isKartUpdating(mac) {
-  return !!_job && !_job.t.result && _job.mac === mac && _job.device === 'sender';
+  return !!mac && state.otaUpdatingMac === mac;
 }
 
 export function otaSectionMarkup() {

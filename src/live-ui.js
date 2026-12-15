@@ -271,8 +271,9 @@ function updateLiveKPIs() {
     // erst sichtbar sobald Daten kamen; Farbe nach warn + SoC;
     // verschwindet wieder wenn laenger als 5s kein Paket (stale).
     const _bEl = $('battPill');
-    const _battStale = !k.connection.lastPacketAt
-                    || (Date.now() - k.connection.lastPacketAt) > 5000;
+    const _battStale = !(state.otaUpdatingMac && state.otaUpdatingMac === state.activeKartMac)
+                    && (!k.connection.lastPacketAt
+                    || (Date.now() - k.connection.lastPacketAt) > 5000);
     // Phase 67: Auf der Uebersichtsseite gibt es kein Kart, auf das sich die
     // Pille beziehen koennte -- sie zeigte dort stumm den Akku des zuletzt
     // gewaehlten Karts. Jede Kachel im Raster nennt ihren eigenen SoC.

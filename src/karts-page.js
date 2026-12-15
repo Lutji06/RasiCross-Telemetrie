@@ -16,7 +16,8 @@ import RasiKartBar from './kart-bar.js';
 import { openKartSettings } from './kart-settings-window.js';
 import RasiKartStats from './kart-stats.js';
 
-function _liveHtml(k, now) {
+function _liveHtml(k, now, mac) {
+  if (mac && state.otaUpdatingMac === mac) return '<div class="kc-live"><span>wird aktualisiert</span></div>';
   const age = k.connection.lastPacketAt ? (now - k.connection.lastPacketAt) : 99999;
   const ageStr = age < 99999 ? (age / 1000).toFixed(1) + 's' : '--';
   const hzMap = state._kartHz || {};
@@ -80,7 +81,7 @@ function _cardHtml(mac, idx, now) {
     +   '<div class="kc-mac">' + esc(mac) + '</div></div>'
     +   '<button type="button" class="btn ghost" data-action="settings" data-mac="' + esc(mac) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>Einstellungen</button>'
     + '</div>'
-    + (online ? _liveHtml(k, now) : seen)
+    + (online ? _liveHtml(k, now, mac) : seen)
     + _statsHtml(mac)
     + _engineHtml(mac) + _calHtml(mac)
     + '</div>';
