@@ -120,47 +120,29 @@ esptool.py --chip esp32 --port COM3 --baud 460800 write_flash -z 0x1000 esp32-XX
 
 Firmware: [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/) — **Version 1.21 oder neuer**, `espnow` und die RSSI-Auswertung gibt es erst ab dann.
 
-### 2. Programm vorkompilieren — Pflicht
+### 2. Programm bauen und einmalig installieren — Pflicht
 
 > [!CAUTION]
 > **`sender.py` und `bridge.py` dürfen NICHT als `.py` nach `main.py` kopiert werden.**
 >
 > MicroPython übersetzt `main.py` beim Booten auf dem Chip. Bei Dateien dieser Größe wächst der Python-Heap dabei genau in die DRAM-Region, aus der der WiFi-Treiber seine Puffer nimmt — der ESP stirbt mit `OSError: WiFi Out of Memory` und hängt in einer Watchdog-Bootschleife. Vorkompilierter Bytecode braucht beim Laden einen Bruchteil des RAMs und umgeht das Problem.
 
-```bash
-pip install mpy-cross
-python -m mpy_cross -o app.mpy sender.py     # für den Kart-ESP
-python -m mpy_cross -o app.mpy bridge.py     # für die Bridge — separat!
-```
-
-Auf dem Gerät liegt dann `app.mpy` plus das Mini-`main.py` aus [`esp_libs/main_stub.py`](esp_libs/main_stub.py), das nur `import app` enthält.
-
-### 3. Übertragen
+Der Build kompiliert alles vor, das Installationsskript spielt es per `mpremote` auf (alle Befehle aus dem Projekt-Wurzelverzeichnis):
 
 ```bash
-# ── Kart-ESP ── (alles aus dem Projekt-Wurzelverzeichnis)
-python -m mpy_cross -o app.mpy sender.py
-mpremote connect COM3 cp esp_libs/mpu6050.py :mpu6050.py
-mpremote connect COM3 cp esp_libs/micropyGPS.py :micropyGPS.py
-mpremote connect COM3 cp esp_libs/frame.py :frame.py
-mpremote connect COM3 cp esp_libs/calc.py :calc.py
-mpremote connect COM3 cp esp_libs/config_store.py :config_store.py
-mpremote connect COM3 cp esp_libs/radio.py :radio.py
-mpremote connect COM3 cp esp_libs/imu_task.py :imu_task.py
-mpremote connect COM3 cp esp_libs/gps_task.py :gps_task.py
-mpremote connect COM3 cp app.mpy :app.mpy
-mpremote connect COM3 cp esp_libs/main_stub.py :main.py
-
-# ── Bridge-ESP ──
-python -m mpy_cross -o app.mpy bridge.py
-mpremote connect COM4 cp esp_libs/frame.py :frame.py
-mpremote connect COM4 cp app.mpy :app.mpy
-mpremote connect COM4 cp esp_libs/main_stub.py :main.py
+pip install mpy-cross==1.28.0.post2 mpremote
+npm run build:fw
+python scripts/esp_install.py bridge COM4
+python scripts/esp_install.py sender COM3
 ```
 
-`frame.py` (Binärprotokoll) ist auf **beiden** ESPs Pflicht — ohne sie startet die Bridge nicht und der Sender schickt nichts.
+Das ist pro ESP nur **einmal** nötig. Danach kommen alle Updates aus der App; ein Kabel braucht es nur noch für eine neue MicroPython-Grundfirmware. `frame.py` (Binärprotokoll) und alle Bibliotheken sind im Paket enthalten.
 
-Details, Thonny-Weg und die Rettung aus einer Crash-Schleife: **[esp_libs/README.md](esp_libs/README.md)**
+Details, die Rettung aus einer Crash-Schleife: **[esp_libs/README.md](esp_libs/README.md)**
+
+### ESP-Software aktualisieren
+
+Ab der Erstinstallation aktualisierst du die ESPs aus der App; das Update-Paket steckt in der App. Zuerst die Bridge (Verbindungsseite, Zeile der Bridge → „Aktualisieren“), denn eine alte Bridge kann Updates nicht weiterleiten; danach jedes Kart einzeln (Kart-Fenster → Abschnitt „Kart-Software“ → „Aktualisieren“). Im laufenden oder pausierten Rennen, bei Offline-Kart und im Demo-Modus ist der Knopf gesperrt; bei Akku-Warnstufe oder fahrendem Kart fragt die App vorher nach. Läuft die neue Version nach dem Neustart nicht sauber (20 s Funkverbindung bzw. USB-Zeile der Bridge), spielt der Bootlader beim nächsten Start automatisch die alte Version zurück. Abgebrochene Übertragungen setzen beim erneuten „Aktualisieren“ fort. Die Hardware-Checkliste steht in [docs/OTA-ABNAHME.md](docs/OTA-ABNAHME.md).
 
 ---
 

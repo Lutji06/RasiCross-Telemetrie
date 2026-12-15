@@ -45,44 +45,34 @@ Start mit `OSError: WiFi Out of Memory` und hängt in einer
 Watchdog-Bootschleife. Vorkompiliertes Bytecode (`.mpy`) braucht beim
 Laden nur einen Bruchteil des RAMs und umgeht das Problem komplett.
 
-```bash
-pip install mpy-cross
-python -m mpy_cross -o app.mpy sender.py     # fuer den Kart-ESP
-python -m mpy_cross -o app.mpy bridge.py     # fuer die Bridge (separat!)
-```
+Das übernimmt jetzt der Build: `npm run build:fw` kompiliert alle Dateien
+mit `mpy-cross` (genau Version 1.28, passend zur MicroPython-Grundfirmware)
+und legt je Gerät ein Paket ab:
 
-Auf dem Gerät liegt dann `app.mpy` plus ein Mini-`main.py` mit nur:
+- `build/esp-fw/sender/` und `build/esp-fw/bridge/` (je `manifest.json` + `.mpy`-Dateien)
+- `build/esp-fw/main_stub.py` (der Bootlader, wird als `main.py` installiert)
 
-```python
-# Programm ist vorkompiliert (app.mpy, mpy-cross) -- der On-Device-Compile
-# der grossen .py wuerde dem WiFi-Treiber den RAM wegfressen.
-import app
-```
+### 3. Einmalige Installation mit `esp_install.py`
 
-### 3. Mit mpremote (CLI) — komplette Prozedur
+Voraussetzung: Python mit `mpy-cross` (in genau dieser Version) und `mpremote`,
+im Projekt-Wurzelverzeichnis ein `npm install`.
 
 ```bash
-# ── Sender (Kart-ESP) ──
-python -m mpy_cross -o app.mpy ../sender.py
-mpremote connect COM3 cp mpu6050.py :mpu6050.py
-mpremote connect COM3 cp micropyGPS.py :micropyGPS.py
-mpremote connect COM3 cp frame.py :frame.py
-mpremote connect COM3 cp calc.py :calc.py
-mpremote connect COM3 cp config_store.py :config_store.py
-mpremote connect COM3 cp radio.py :radio.py
-mpremote connect COM3 cp imu_task.py :imu_task.py
-mpremote connect COM3 cp gps_task.py :gps_task.py
-mpremote connect COM3 cp app.mpy :app.mpy
-mpremote connect COM3 cp main_stub.py :main.py
-
-# ── Bridge (Boxen-ESP) ──
-python -m mpy_cross -o app.mpy ../bridge.py
-mpremote connect COM4 cp frame.py :frame.py
-mpremote connect COM4 cp app.mpy :app.mpy
-mpremote connect COM4 cp main_stub.py :main.py
+pip install mpy-cross==1.28.0.post2 mpremote
+npm run build:fw
+python scripts/esp_install.py bridge COM4
+python scripts/esp_install.py sender COM3
 ```
 
-`main_stub.py` ist das Mini-`main.py` aus Schritt 2 (liegt in diesem Ordner).
+Das Skript arbeitet per `mpremote`: Es löscht alte `.py`-Bibliotheken auf dem
+Gerät (eine `x.py` hätte beim Import Vorrang vor `x.mpy`), kopiert die
+Paketdateien, installiert den Bootlader `main_stub.py` als `main.py`, schreibt
+`ota_manifest.json` (die Paket-Kennung) und startet den ESP neu. Gibt es
+das Paket noch nicht, bricht es mit dem Hinweis auf `npm run build:fw` ab.
+Pro Kart-ESP den Aufruf mit dem jeweiligen COM-Port wiederholen.
+
+Danach kommen alle Updates aus der App; ein Kabel braucht es nur noch für
+eine neue MicroPython-Grundfirmware.
 
 **Wenn der ESP in einer Crash-Schleife hängt** (Watchdog resettet alle
 paar Sekunden, mpremote meldet `could not enter raw repl`): Reset-Taste
@@ -121,9 +111,8 @@ jetzt der **Bootlader**, der umschaltet und bei Fehlschlag zurückrollt.
 Jeder Schritt ist wiederholbar: Ein Stromausfall mitten im Umschalten
 oder Rückfall wird beim nächsten Boot zu Ende geführt.
 
-Die Anbindung an Funk und App folgt in den nächsten Phasen —
-`sender.py` und `bridge.py` nutzen `ota.py` noch nicht, die
-Flash-Prozedur oben gilt unverändert.
+Funk und App nutzen `ota.py` für das Update aus der App; die
+Abnahme am Gerät steht in [docs/OTA-ABNAHME.md](../docs/OTA-ABNAHME.md).
 
 ## PC-Treiber (Windows)
 
