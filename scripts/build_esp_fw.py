@@ -77,8 +77,15 @@ def _mpy_cross_version():
     return (res.stdout + res.stderr).strip(), ""
 
 
+def mpy_command(src, out):
+    """mpy-cross-Aufruf. -s: nur der Dateiname kommt in die .mpy -- sonst
+    steckt der absolute Pfad des Bau-Rechners (samt Benutzername) darin,
+    die Paket-ID haengt vom Rechner ab und jedes Modul kostet RAM."""
+    return [sys.executable, "-m", "mpy_cross", "-s", os.path.basename(src), "-o", out, src]
+
+
 def mpy_compile(src, out):
-    subprocess.run([sys.executable, "-m", "mpy_cross", "-o", out, src], check=True)
+    subprocess.run(mpy_command(src, out), check=True)
 
 
 def main():

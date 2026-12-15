@@ -94,28 +94,92 @@ class TestBuildFw(unittest.TestCase):
         _, man = self.build(name="bridge", sources=fw.BRIDGE_SOURCES)
         self.assertEqual([f["name"] for f in man["files"]], list(fw.BRIDGE_SOURCES))
 
+    def test_mpy_compile_ohne_absoluten_pfad(self):
+        src = os.path.join(ROOT, "esp_libs", "ota.py")
+        cmd = fw.mpy_command(src, "out.mpy")
+        self.assertIn("-s", cmd)
+        self.assertEqual(cmd[cmd.index("-s") + 1], "ota.py")
+        self.assertEqual(cmd[-1], src)
+        self.assertEqual(cmd[cmd.index("-o") + 1], "out.mpy")
+
     def test_install_befehle(self):
         out, man = self.build()
         cmds = esp_install.install_commands("sender", "COM3", out)
         for c in cmds:
             self.assertEqual(c[:3], ["mpremote", "connect", "COM3"])
-        tails = [c[3:] for c in cmds]
-        for legacy in ("frame", "calc", "config_store", "radio", "imu_task",
+        self.assertEqual(len(cmds), 3)
+        park, version, session = (c[3:] for c in cmds)
+        # 1. Programm parken + Reset: Neustart OHNE App und Watchdog
+        self.assertEqual(park[0], "exec")
+        self.assertIn("os.rename('main.py','main_prev.py')", park[1])
+        self.assertEqual(park[2:], ["+", "reset"])
+        compile(park[1], "park", "exec")
+        # 2. MicroPython-Version abfragen
+        self.assertEqual(version[0], "exec")
+        self.assertIn("sys.implementation.version[:2]", version[1])
+        self.assertEqual(len(version), 2)
+        # 3. EINE verkettete Sitzung: Loeschen (nur ENOENT harmlos), Kopieren, Reset
+        steps = []
+        cur = []
+        for tok in session:
+            if tok == "+":
+                steps.append(cur)
+                cur = []
+            else:
+                cur.append(tok)
+        steps.append(cur)
+        self.assertEqual(steps[0][0], "exec")
+        snippet = steps[0][1]
+        compile(snippet, "remove", "exec")
+        self.assertIn("!= 2", snippet)                 # nur ENOENT wird geschluckt
+        self.assertNotIn("pass", snippet)               # kein pauschales Schlucken
+        for legacy in ("app", "frame", "calc", "config_store", "radio", "imu_task",
                        "gps_task", "mpu6050", "micropyGPS", "ota"):
-            self.assertIn(["fs", "rm", ":" + legacy + ".py"], tails)
-        self.assertNotIn(["fs", "rm", ":app.py"], tails)
+            self.assertIn("'%s.py'" % legacy, snippet)
+        for victim in ("'ota_state'", "'ota_new'", "'ota_old'"):
+            self.assertIn(victim, snippet)
+        self.assertFalse(any(s[:2] == ["fs", "rm"] for s in steps))
+        cps = steps[1:-1]
+        self.assertTrue(all(s[:2] == ["fs", "cp"] for s in cps), cps)
         for f in man["files"]:
-            self.assertIn(["fs", "cp", os.path.join(out, f["name"]), ":" + f["name"]], tails)
-        stub = [t for t in tails if t[:2] == ["fs", "cp"] and t[3] == ":main.py"]
+            self.assertIn(["fs", "cp", os.path.join(out, f["name"]), ":" + f["name"]], cps)
+        stub = [s for s in cps if s[3] == ":main.py"]
         self.assertEqual(len(stub), 1)
         self.assertTrue(stub[0][2].endswith("main_stub.py"))
-        mf = [t for t in tails if t[:2] == ["fs", "cp"] and t[3] == ":ota_manifest.json"]
+        mf = [s for s in cps if s[3] == ":ota_manifest.json"]
         self.assertEqual(len(mf), 1)
         with open(mf[0][2]) as fh:
             dev = json.load(fh)
         self.assertEqual(dev, {"id": man["id"], "lbl": man["label"],
                                "files": [f["name"] for f in man["files"]]})
-        self.assertEqual(tails[-1], ["reset"])
+        self.assertEqual(steps[-1], ["reset"])
+
+    def test_loeschcode_auf_dateisystem(self):
+        # Der exec-Code laeuft auch unter CPython: loescht Altdateien und
+        # ota_new/ota_old rekursiv, Fehlendes ist kein Fehler.
+        dev = os.path.join(self.tmp, "dev")
+        os.makedirs(os.path.join(dev, "ota_old", "sub"))
+        os.makedirs(os.path.join(dev, "ota_new"))
+        for rel in ("app.py", "frame.py", "ota_state", "keep.txt",
+                    "ota_old/a.mpy", "ota_old/sub/b", "ota_new/c.mpy"):
+            with open(os.path.join(dev, rel), "w") as fh:
+                fh.write("x")
+        snippet = esp_install.removal_snippet(["app.mpy", "frame.mpy", "calc.mpy"])
+        cwd = os.getcwd()
+        os.chdir(dev)
+        try:
+            exec(compile(snippet, "remove", "exec"), {})
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(sorted(os.listdir(dev)), ["keep.txt"])
+
+    def test_versionspruefung(self):
+        self.assertIsNone(esp_install.version_problem("1.28\r\n", "1.28"))
+        msg = esp_install.version_problem("1.27\n", "1.28")
+        self.assertIn("1.27", msg)
+        self.assertIn("1.28", msg)
+        self.assertIn("main_prev.py", msg)
+        self.assertIsNotNone(esp_install.version_problem("", "1.28"))
 
 
 if __name__ == "__main__":
