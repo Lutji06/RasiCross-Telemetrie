@@ -31,9 +31,25 @@ import build_esp_fw as fw  # noqa: E402
 
 MANIFEST = "ota_manifest.json"
 
-PARK_MAIN = ("import os\n"
-             "try: os.rename('main.py','main_prev.py')\n"
-             "except OSError: pass")
+# Startet eine alte boot.py selbst Code (etwa "import sender"), liefe das
+# Programm samt Watchdog vor main.py los -- der Bootlader kaeme nie dran
+# und kein Update wuerde je eingespielt. Solche boot.py mitparken; die
+# boot.py ab Werk (nur Kommentare) bleibt.
+PARK_MAIN = """import os
+try:
+    os.rename('main.py', 'main_prev.py')
+except OSError:
+    pass
+try:
+    with open('boot.py') as _f:
+        _code = [l for l in _f.read().split('\\n')
+                 if l.strip() and not l.strip().startswith('#')]
+except OSError:
+    _code = []
+if _code:
+    os.rename('boot.py', 'boot_prev.py')
+    print('boot.py startete eigenen Code -> als boot_prev.py geparkt')
+"""
 
 VERSION = "import sys; print('%d.%d' % sys.implementation.version[:2])"
 

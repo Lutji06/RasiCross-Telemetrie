@@ -111,7 +111,7 @@ class TestBuildFw(unittest.TestCase):
         park, version, session = (c[3:] for c in cmds)
         # 1. Programm parken + Reset: Neustart OHNE App und Watchdog
         self.assertEqual(park[0], "exec")
-        self.assertIn("os.rename('main.py','main_prev.py')", park[1])
+        self.assertIn("os.rename('main.py', 'main_prev.py')", park[1])
         self.assertEqual(park[2:], ["+", "reset"])
         compile(park[1], "park", "exec")
         # 2. MicroPython-Version abfragen
@@ -172,6 +172,36 @@ class TestBuildFw(unittest.TestCase):
         finally:
             os.chdir(cwd)
         self.assertEqual(sorted(os.listdir(dev)), ["keep.txt"])
+
+    def _park_in(self, files):
+        dev = os.path.join(self.tmp, "park")
+        os.makedirs(dev)
+        for rel, text in files.items():
+            with open(os.path.join(dev, rel), "w") as fh:
+                fh.write(text)
+        cwd = os.getcwd()
+        os.chdir(dev)
+        try:
+            exec(compile(esp_install.PARK_MAIN, "park", "exec"), {})
+        finally:
+            os.chdir(cwd)
+        return sorted(os.listdir(dev))
+
+    def test_parken_laesst_standard_boot_py(self):
+        # boot.py ab Werk: nur Kommentare -> bleibt, main.py wird geparkt.
+        std = "# This file is executed on every boot\n#import webrepl\n#webrepl.start()\n\n"
+        self.assertEqual(self._park_in({"main.py": "import app", "boot.py": std}),
+                         ["boot.py", "main_prev.py"])
+
+    def test_parken_entschaerft_boot_py_mit_programmstart(self):
+        # Startet boot.py selbst Code (z. B. "import sender"), kaeme der
+        # Bootlader in main.py nie dran -> boot.py wird mitgeparkt.
+        self.assertEqual(self._park_in({"main.py": "import app",
+                                        "boot.py": "# start\nimport sender\n"}),
+                         ["boot_prev.py", "main_prev.py"])
+
+    def test_parken_ohne_dateien(self):
+        self.assertEqual(self._park_in({}), [])
 
     def test_versionspruefung(self):
         self.assertIsNone(esp_install.version_problem("1.28\r\n", "1.28"))

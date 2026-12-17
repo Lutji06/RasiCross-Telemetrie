@@ -68,7 +68,9 @@ python scripts/esp_install.py sender COM3
 
 Das Skript arbeitet per `mpremote`: Zuerst benennt es das laufende
 `main.py` in `main_prev.py` um und startet den ESP neu — so läuft während der
-Installation kein Programm und kein Watchdog. Dann prüft es, ob auf dem Gerät
+Installation kein Programm und kein Watchdog. Eine `boot.py`, die selbst Code
+startet, wird ebenso als `boot_prev.py` geparkt (sonst käme der Bootlader in
+`main.py` nie zum Zug); die `boot.py` ab Werk enthält nur Kommentare und bleibt. Dann prüft es, ob auf dem Gerät
 MicroPython 1.28 läuft, und bricht sonst ab. In einer einzigen Sitzung löscht
 es alte `.py`-Dateien (eine `x.py` hätte beim Import Vorrang vor `x.mpy`, auch
 `app.py`) sowie Reste früherer Updates (`ota_state`, `ota_new/`, `ota_old/`),
