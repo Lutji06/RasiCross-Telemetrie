@@ -75,7 +75,7 @@ jobs:
 
       - name: Build ESP firmware packages (mpy-cross)
         run: |
-          pip install mpy-cross==1.28.0.post2
+          pip install mpy-cross==1.29.0.post2
           python scripts/build_esp_fw.py
 
       - name: Build
