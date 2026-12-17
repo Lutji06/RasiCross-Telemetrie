@@ -1,6 +1,6 @@
 # ESP-Update aus der App (Sender per Funk, Bridge per USB) — Design
 
-Stand: 2026-11-10 · Basis: v2.0.0 · Status: Entwurf, wartet auf Freigabe
+Stand: 2026-11-10 · Basis: v2.0.0 · Status: umgesetzt (Hardware-Abnahme: docs/OTA-ABNAHME.md)
 
 ## 1. Absicht
 

@@ -3,30 +3,36 @@
    ============================================================ */
 .pw-strip-delta-sectors{
   display:grid;grid-template-columns:minmax(220px,1fr) 3fr;
-  gap:var(--sp-12);margin-bottom:14px;align-items:stretch;
+  gap:var(--sp-12);margin-bottom:16px;align-items:stretch;
 }
-.pw-strip-delta-sectors > .delta-banner{margin-bottom:0;padding:var(--sp-10) var(--sp-18)}
+.pw-strip-delta-sectors > .delta-banner{margin-bottom:0;padding:var(--sp-10) var(--sp-20)}
 .pw-strip-delta-sectors > .delta-banner .delta-time{font-size:24px}
 .pw-strip-delta-sectors > .sector-panel{margin-bottom:0}
-.pw-strip-delta-sectors > .sector-panel .sector-card{padding:var(--sp-10) var(--sp-14)}
+.pw-strip-delta-sectors > .sector-panel .sector-card{padding:var(--sp-10) var(--sp-16)}
 .pw-strip-delta-sectors > .sector-panel .sector-time{font-size:var(--fs-18)}
 @media (max-width:900px){
   .pw-strip-delta-sectors{grid-template-columns:1fr}
 }
 
 /* Multi-Kart Chip-Leiste (Live-Tab). display wird per JS (none/flex) gesteuert. */
-.kart-bar{display:none;gap:var(--sp-8);flex-wrap:wrap;margin:0 0 var(--sp-10)}
-.kart-chip{display:inline-flex;align-items:center;gap:var(--sp-6);cursor:pointer;
+.kart-bar{display:none;gap:var(--sp-8);flex-wrap:wrap;margin:0 0 var(--sp-12)}
+/* Unslop -- Signatur: die Kartfarbe steht NUR im Punkt, auf der P-Plakette
+   und als Linie auf der Karte. Rand und Name bleiben neutral, damit die
+   Farbe "welches Kart" bedeutet und sonst nichts. */
+.kart-chip{display:inline-flex;align-items:center;gap:var(--sp-8);cursor:pointer;
   background:var(--panel,var(--lc-bg));color:var(--fg,var(--lc-fg));
-  border:2px solid var(--lc-blue);border-radius:var(--r-pill);padding:var(--sp-4) var(--sp-12);
-  font-size:var(--fs-12);line-height:1.2;white-space:nowrap;transition:transform .08s,box-shadow .12s}
-.kart-chip span{opacity:.75;font-variant-numeric:tabular-nums}
-.kart-chip:hover{transform:translateY(-1px)}
-.kart-chip.active{box-shadow:var(--ring) rgba(58,160,232,.35),var(--glow-md) rgba(58,160,232,.25);
-  background:rgba(58,160,232,.12)}
-.kart-chip.stale{opacity:.45;filter:grayscale(.6)}
-.kart-badge{display:inline-block;font-size:var(--fs-10);font-weight:600;vertical-align:middle;
-  margin-left:8px;padding:var(--sp-2) var(--sp-6);border:1px solid var(--lc-blue);border-radius:var(--r-pill);line-height:1.5}
+  border:1px solid var(--bor);border-radius:var(--r-sm);padding:var(--sp-4) var(--sp-12);
+  font-size:var(--fs-13);line-height:1.2;white-space:nowrap;transition:var(--t-props)}
+.kart-chip b{font-weight:500}
+.kart-chip span{color:var(--mut);font-family:var(--mono);font-size:var(--fs-11);font-variant-numeric:tabular-nums}
+.kart-chip:hover{border-color:var(--bor2)}
+.kart-chip.active{background:var(--soft2);border-color:var(--bor2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.kart-chip.stale{opacity:.45}
+.kart-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.kart-badge{display:inline-flex;align-items:center;gap:var(--sp-4);font-size:var(--fs-12);font-weight:500;
+  vertical-align:middle;margin-left:var(--sp-8);color:var(--tx-dim)}
+.kart-badge i{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
 /* Phase 69: Kart-Namen kommen per Inline-style in der Kartfarbe (kart-bar,
    kart-overview, live-ui, races). Die Kartfarben sind fuer dunklen Grund
    gewaehlt und liegen auf Weiss bei 1,9-2,9:1. Auf hellem Grund traegt
@@ -38,29 +44,32 @@
 
 /* Multi-Kart Verwaltung: Haupt-Button + Edit-Icon als Geschwister im Chip
    (Phase 39: kein Button-in-Button mehr — valides HTML, Tastatur-bedienbar) */
-.kart-chip .kart-chip-main{display:inline-flex;align-items:center;gap:var(--sp-6);
+.kart-chip .kart-chip-main{display:inline-flex;align-items:center;gap:var(--sp-8);
   background:none;border:none;color:inherit;font:inherit;padding:0;
   cursor:pointer;white-space:nowrap}
 
 /* Multi-Kart: Übersicht-Button in der Chip-Leiste */
-.kart-overview-btn{display:inline-flex;align-items:center;gap:var(--sp-6);cursor:pointer;
+.kart-overview-btn{display:inline-flex;align-items:center;gap:var(--sp-8);cursor:pointer;
   background:var(--panel,var(--lc-bg));color:var(--fg,var(--lc-fg));
-  border:2px solid var(--lc-green);border-radius:var(--r-pill);padding:var(--sp-4) var(--sp-12);
-  font-size:var(--fs-12);line-height:1.2;white-space:nowrap;transition:transform .08s,box-shadow .12s}
-.kart-overview-btn:hover{transform:translateY(-1px)}
-.kart-overview-btn.active{box-shadow:var(--ring) rgba(90,209,122,.35),var(--glow-md) rgba(90,209,122,.25);
-  background:rgba(90,209,122,.12)}
+  border:1px solid var(--bor);border-radius:var(--r-sm);padding:var(--sp-4) var(--sp-12);
+  font-size:var(--fs-13);line-height:1.2;white-space:nowrap;transition:var(--t-props)}
+.kart-overview-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--mut)}
+.kart-overview-btn:hover{border-color:var(--bor2)}
+.kart-overview-btn.active{background:var(--soft2);border-color:var(--bor2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
 
 /* Phase 39: Leaderboard-Strip unter der Chip-Leiste (nur Einzelansicht) */
-.leader-strip{display:none;gap:var(--sp-8);flex-wrap:wrap;margin:0 0 var(--sp-10)}
-.ls-item{display:inline-flex;align-items:center;gap:var(--sp-6);cursor:pointer;
+.leader-strip{display:none;gap:var(--sp-8);flex-wrap:wrap;margin:0 0 var(--sp-12)}
+.ls-item{display:inline-flex;align-items:center;gap:var(--sp-8);cursor:pointer;
   background:var(--panel,var(--lc-bg));color:var(--fg,var(--lc-fg));
-  border:1px solid var(--bor,var(--lc-border));border-radius:var(--r-pill);padding:var(--sp-4) var(--sp-10);
+  border:1px solid var(--bor,var(--lc-border));border-radius:var(--r-sm);padding:var(--sp-4) var(--sp-12);
   font-size:var(--fs-12);font-family:var(--mono);line-height:1.2;white-space:nowrap;
   font-variant-numeric:tabular-nums}
-.ls-item.active{border-color:var(--lc-blue);box-shadow:0 0 0 1px rgba(58,160,232,.35)}
-.ls-item .ls-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
-.ls-item .ls-gap{opacity:.7}
+.ls-item b{font-weight:500;color:var(--mut)}
+.ls-item .ls-name{font-family:var(--sans);font-size:var(--fs-13)}
+.ls-item.active{background:var(--soft2);border-color:var(--bor2)}
+.ls-item .ls-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.ls-item .ls-gap{color:var(--mut)}
 
 /* Multi-Kart: Live-Übersicht-Grid (alle Karts auf einmal). Sichtbarkeit per
    body[data-live-view]; im Single-Modus versteckt. */
@@ -103,46 +112,47 @@ body[data-live-view="overview"] #tab-live .pw-live-side{display:none}
   min-width:210px;max-height:100%;overflow:auto;
 }
 .leader-strip.ls-column .ls-item{justify-content:flex-start;white-space:nowrap}
-.leader-strip.ls-column .ls-name{flex:1;overflow:hidden;text-overflow:ellipsis}
+.leader-strip.ls-column .ls-name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}
 body[data-live-view="overview"] #liveOverview{
   display:grid;gap:var(--sp-12);align-content:start;min-height:0;
   grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.ko-card{cursor:pointer;border:2px solid var(--lc-blue);border-radius:var(--r-md);padding:var(--sp-12) var(--sp-14);
-  background:var(--panel,var(--lc-bg));display:flex;flex-direction:column;gap:var(--sp-6);
-  transition:transform .08s,box-shadow .12s}
-.ko-card:hover{transform:translateY(-1px)}
-.ko-card.active{box-shadow:var(--ring) rgba(58,160,232,.35),var(--glow-md) rgba(58,160,232,.25)}
-.ko-card.stale{opacity:.45;filter:grayscale(.6)}
+.ko-card{cursor:pointer;border:1px solid var(--bor);border-radius:var(--r-lg);padding:var(--sp-16);
+  background:var(--panel,var(--lc-bg));display:flex;flex-direction:column;gap:var(--sp-8);
+  transition:var(--t-props)}
+.ko-card:hover{border-color:var(--bor2)}
+.ko-card.active{border-color:var(--bor2);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.ko-card.stale{opacity:.45}
 .ko-card .ko-head{display:flex;align-items:center;gap:var(--sp-8)}
-.ko-card .ko-dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
-.ko-card .ko-name{font-weight:700;font-size:var(--fs-14);flex:1;overflow:hidden;
+.ko-card .ko-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.ko-card .ko-name{font-weight:500;font-size:var(--fs-14);flex:1;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
-.ko-card .ko-speed{font-family:var(--mono);font-size:26px;font-weight:800;line-height:1}
-.ko-card .ko-speed small{font-size:var(--fs-13);opacity:.6;font-weight:600;margin-left:3px}
-.ko-card .ko-big{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-10)}
-.ko-card .ko-rpm{font-family:var(--mono);font-size:26px;font-weight:800;line-height:1;color:var(--tx)}
-.ko-card .ko-rpm small{font-size:var(--fs-13);opacity:.6;font-weight:600;margin-left:3px}
+.ko-card .ko-speed{font-family:var(--mono);font-size:28px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums}
+.ko-card .ko-speed small{font-size:var(--fs-12);color:var(--mut);font-weight:400;margin-left:4px}
+.ko-card .ko-big{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-12)}
+.ko-card .ko-rpm{font-family:var(--mono);font-size:28px;font-weight:500;line-height:1;color:var(--tx);font-variant-numeric:tabular-nums}
+.ko-card .ko-rpm small{font-size:var(--fs-12);color:var(--mut);font-weight:400;margin-left:4px}
 .ko-card .ko-rpm.warn{color:var(--red)}
 .ko-card .ko-row{display:flex;justify-content:space-between;align-items:baseline;font-size:var(--fs-12)}
 .ko-card .ko-l{color:var(--mut)}
 .ko-card .ko-v{font-family:var(--mono);font-size:var(--fs-15);color:var(--tx)}
 .ko-card .ko-sub{font-size:var(--fs-11);color:var(--mut)}
-.ko-card .ko-foot{font-family:var(--mono);font-size:var(--fs-10);color:var(--mut);
-  border-top:1px solid var(--bor,var(--lc-border));padding-top:5px;margin-top:2px;
+.ko-card .ko-foot{font-family:var(--mono);font-size:var(--fs-11);color:var(--mut);
+  border-top:1px solid var(--bor,var(--lc-border));padding-top:4px;margin-top:2px;
   font-variant-numeric:tabular-nums}
 .ko-card.stale .ko-foot{color:var(--orange,var(--lc-stale))}
-.ko-card .ko-pos{font-family:var(--mono);font-weight:800;font-size:var(--fs-13);color:var(--tx);
+.ko-card .ko-pos{font-family:var(--mono);font-weight:500;font-size:var(--fs-13);color:var(--tx);
   background:color-mix(in srgb,var(--tx) 8%,transparent);border-radius:var(--r-xs);padding:var(--sp-2) var(--sp-6);flex:0 0 auto}
 .ko-card .ko-gap{font-family:var(--mono);font-size:var(--fs-11);color:var(--mut)}
-.ko-card .ko-fl{font-family:var(--mono);font-weight:800;font-size:var(--fs-11);color:var(--lc-purple);
+.ko-card .ko-fl{font-family:var(--mono);font-weight:600;font-size:var(--fs-11);color:var(--lc-purple);
   background:rgba(176,123,255,.14);border-radius:var(--r-xs);padding:var(--sp-2) var(--sp-4);flex:0 0 auto;margin-left:4px}
 .ko-card .ko-v-fl{color:var(--lc-purple)}
-.ko-card.ko-overtake{box-shadow:var(--ring) rgba(255,200,60,.75),var(--glow-md) rgba(255,200,60,.55)}
+/* Ueberholung: kurzes Signal in Warnfarbe als Kante, ohne Schein */
+.ko-card.ko-overtake{border-color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
 
 /* Live-only KPI tightening — keeps other tabs' KPI sizing intact */
-#tab-live .kpi{padding:var(--sp-12) var(--sp-14)}
+#tab-live .kpi{padding:var(--sp-12) var(--sp-16)}
 #tab-live .kpi-v{font-size:clamp(24px,3vw,32px);margin-top:2px}
-#tab-live .kpi-sub{font-size:var(--fs-10);margin-top:4px}
+#tab-live .kpi-sub{font-size:var(--fs-11);margin-top:4px}
 #tab-live #yawSparkCanvas{height:22px}
 #tab-live .kpi-row{margin-bottom:12px}
 
@@ -159,30 +169,30 @@ body[data-live-view="overview"] #liveOverview{
 .pw-live-map .pw-live-laps .pw-laplist{overflow-y:auto;margin-top:8px;max-height:340px}
 .live-lap-table{width:100%;border-collapse:collapse;font-family:var(--mono)}
 .live-lap-table thead th{position:sticky;top:0;z-index:1;background:var(--surf);
-  font-size:var(--fs-10);font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);
+  font-size:var(--fs-11);font-weight:500;color:var(--mut);
   text-align:right;padding:var(--sp-4) var(--sp-8);border-bottom:1px solid var(--bor);white-space:nowrap}
 .live-lap-table thead th:first-child,
 .live-lap-table thead th:last-child{text-align:left}
 .live-lap-table tbody td{font-size:var(--fs-12);padding:var(--sp-4) var(--sp-8);text-align:right;white-space:nowrap;
   border-bottom:1px solid rgba(255,255,255,.04)}
-.live-lap-table tbody td:first-child{text-align:left;color:var(--mut);font-weight:700}
-.live-lap-table tbody td.llt-time{font-weight:700;color:var(--tx)}
+.live-lap-table tbody td:first-child{text-align:left;color:var(--mut);font-weight:600}
+.live-lap-table tbody td.llt-time{font-weight:600;color:var(--tx)}
 .live-lap-table tbody td.llt-drv{text-align:left;color:var(--mut)}
-.live-lap-table tbody tr.best td.llt-time{color:var(--pr);font-weight:800}
+.live-lap-table tbody tr.best td.llt-time{color:var(--pr);font-weight:600}
 .live-lap-table tbody tr.invalid{opacity:.5}
 .pw-live-side{display:flex;flex-direction:column;gap:var(--sp-12)}
 .pw-live-side .pw-module{padding:var(--sp-10) var(--sp-12)}
 
 /* Speed + RPM combo card */
-.pw-kpi-combo{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-10)}
+.pw-kpi-combo{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-12)}
 .pw-kpi-combo .pw-kpi-cell{display:flex;flex-direction:column;gap:var(--sp-2)}
-.pw-kpi-combo .pw-kpi-cell .kpi-l{font-size:var(--fs-10);color:var(--mut);letter-spacing:.04em;text-transform:uppercase}
-.pw-kpi-combo .pw-kpi-cell .kpi-v{font-size:clamp(24px,2.6vw,30px);font-weight:700;font-family:'JetBrains Mono',monospace}
-.pw-kpi-combo .pw-kpi-cell .kpi-sub{font-size:var(--fs-10);color:var(--mut)}
-#kSpeed,#kSpeedLive{color:var(--pr);text-shadow:0 0 18px var(--pr-glow)}
+.pw-kpi-combo .pw-kpi-cell .kpi-l{font-size:var(--fs-12);color:var(--mut)}
+.pw-kpi-combo .pw-kpi-cell .kpi-v{font-size:clamp(24px,2.6vw,30px);font-weight:500;font-family:var(--mono)}
+.pw-kpi-combo .pw-kpi-cell .kpi-sub{font-size:var(--fs-11);color:var(--mut)}
+#kSpeed,#kSpeedLive{color:var(--pr);}
 
 /* Big Rundenzeit card */
-.pw-lap-big .kpi-v{font-size:clamp(40px,4.2vw,56px);font-weight:700;font-family:'JetBrains Mono',monospace;letter-spacing:.02em;line-height:1.05}
+.pw-lap-big .kpi-v{font-size:clamp(40px,4.2vw,56px);font-weight:500;font-family:var(--mono);letter-spacing:-.02em;line-height:1.05}
 .pw-lap-big .kpi-sub{font-size:var(--fs-11);color:var(--mut);margin-top:4px}
 
 /* Sektoren horizontal strip inside the right column */
@@ -210,10 +220,11 @@ body[data-live-view="overview"] #liveOverview{
    sperrt der Body den Seiten-Scroll und der Live-Inhalt fuellt
    exakt den Raum zwischen Topbar (sticky) und Statusbar (sticky).
    Andere Tabs (Detail, Strecke, ...) duerfen weiter scrollen.
-   Nur ab Viewport-Hoehe >=760px aktiv, sonst (Mobile/landscape klein)
+   Nur ab Viewport-Hoehe >=680px aktiv (Phase 73: vorher 760 -- ein
+   1366x768-Laptop bekam das Layout nie und musste scrollen), sonst (Mobile/landscape klein)
    wuerde der Inhalt vertikal abgeschnitten werden.
    ------------------------------------------------------------ */
-@media (min-height:760px) and (min-width:1100px){
+@media (min-height:680px) and (min-width:1100px){
   html:has(body[data-tab="live"]),
   body[data-tab="live"]{
     height:100vh;overflow:hidden;
@@ -221,7 +232,7 @@ body[data-live-view="overview"] #liveOverview{
   body[data-tab="live"] .main{height:100vh;min-height:0}
   body[data-tab="live"] main.content{
     flex:1;min-height:0;overflow:auto;   /* faellt der Platz knapp aus: scrollen statt abschneiden */
-    padding-top:18px;padding-bottom:14px;
+    padding-top:20px;padding-bottom:16px;
     display:flex;flex-direction:column;
     /* safe center: bei Ueberlauf auf start ausweichen, sonst wird der
        obere Teil unscrollbar und unten schneidet es trotz overflow:auto ab */
@@ -239,7 +250,7 @@ body[data-live-view="overview"] #liveOverview{
      Viewport. Lebt bewusst NUR hier — siehe Kommentar bei .pw-live-body. */
   body[data-tab="live"] #tab-live .pw-live-map .pw-module{flex:1 1 auto;min-height:0}
   body[data-tab="live"] #tab-live .pw-live-map .pw-map-mod{flex:2 1 0}
-  body[data-tab="live"] #tab-live .pw-live-map .map{flex:1 1 auto;min-height:180px}
+  body[data-tab="live"] #tab-live .pw-live-map .map{flex:1 1 auto;min-height:100px}
   body[data-tab="live"] #tab-live .pw-live-map .pw-live-laps{flex:1 1 0}
   body[data-tab="live"] #tab-live .pw-live-map .pw-live-laps .pw-laplist{flex:1 1 auto;min-height:0;max-height:none}
   /* Seite 0 blaettert nicht in diese Flex-Spalte: das display:flex weiter
@@ -249,7 +260,7 @@ body[data-live-view="overview"] #liveOverview{
      hoechstens 40% der Hoehe und scrollen darin. */
   body[data-tab="live"][data-live-view="overview"] #tab-live.active{
     display:grid;
-    grid-template-rows:auto auto minmax(140px,1fr) fit-content(40%);
+    grid-template-rows:auto auto minmax(190px,1fr) fit-content(40%);
   }
   /* Die Karte fuellt ihre Zeile nur, wenn die Hoehe durchgereicht wird:
      .pw-live-body ist auf Seite 0 ein Block, .pw-live-map die Flex-Spalte
@@ -263,6 +274,47 @@ body[data-live-view="overview"] #liveOverview{
 .pw-diag-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-8) var(--sp-24)}
 .pw-diag-grid .pw-diag-row{display:flex;justify-content:space-between;gap:var(--sp-12);padding:var(--sp-6) 0;border-bottom:1px dashed var(--bor)}
 .pw-diag-grid .pw-diag-row:last-child{border-bottom:none}
-.pw-diag-grid .pw-diag-label{font-size:var(--fs-11);color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
-.pw-diag-grid .pw-diag-val{font-family:'JetBrains Mono',monospace;font-size:var(--fs-13);color:var(--tx)}
+.pw-diag-grid .pw-diag-label{font-size:var(--fs-11);color:var(--mut);}
+.pw-diag-grid .pw-diag-val{font-family:var(--mono);font-size:var(--fs-13);color:var(--tx)}
 
+/* ============================================================
+   Bedienbarkeit (Phase 73)
+   Groessere Klickziele dort, wo am Renntag unter Zeitdruck geklickt wird.
+   Steht bewusst am Dateiende: gleiche Spezifitaet wie die Grundregeln in
+   tables.css/live.css, gewinnt ueber die Reihenfolge.
+   ============================================================ */
+/* Rennsteuerung: vorher 26 px hohe Knoepfe in einer sonst leeren Karte.
+   Jetzt fuellen sie die Karte; Start/Pause ist der breiteste. */
+.pw-livebar{align-items:stretch;align-content:center}
+.pw-livebar .btn{flex:1 1 0;min-height:48px;padding:var(--sp-10) var(--sp-12);font-size:var(--fs-14);border-radius:var(--r-sm)}
+.pw-livebar #startRaceBtn{flex:2 1 0}
+.pw-livebar .btn svg{width:16px;height:16px}
+/* Hinweis, wenn alle drei Knoepfe gesperrt sind */
+.pw-livebar-hint{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-8);
+  font-size:var(--fs-12);color:var(--mut)}
+.pw-livebar-hint[hidden]{display:none}
+.pw-livebar-hint button{min-height:32px;padding:0 var(--sp-10);border-radius:var(--r-sm);cursor:pointer;
+  background:var(--soft);border:1px solid var(--bor);color:var(--tx);font:inherit;font-weight:600}
+.pw-livebar-hint button:hover{border-color:var(--bor2)}
+/* Punkte/Pakete: Diagnosezahlen, als Zeile im Kartenkopf statt zwei grosser
+   Kacheln -- die ragten bei niedrigen Fenstern unten aus der Karte. */
+.pw-mod-meta{margin-left:auto;margin-right:var(--sp-10);font-family:var(--mono);font-size:var(--fs-11);
+  color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Kart-Chip: vorher war nur die 14 px hohe Textzeile klickbar, der Rand des
+   Chips nicht. Der Knopf fuellt jetzt den ganzen Chip. */
+.kart-chip{padding:0}
+.kart-chip .kart-chip-main{padding:var(--sp-8) var(--sp-12)}
+.kart-overview-btn{min-height:34px}
+.ls-item{min-height:32px}
+.heat-btn{min-height:32px}
+.map-toggle{min-width:32px;min-height:32px}
+.g-view-toggle button{min-height:30px}
+.pw-mod-action{min-height:32px}
+button.conn-details-link{min-height:32px}
+button.cc-diag-btn{min-height:32px}
+/* Niedrige Fenster (1366x768-Laptops): Seitenleiste enger packen, damit
+   Theme/Ton/Vollbild ohne Scrollen erreichbar bleiben. */
+@media (max-height:780px){
+  .sidebar{padding-top:var(--sp-12);padding-bottom:var(--sp-10);gap:var(--sp-2)}
+  .side-foot{padding-top:var(--sp-8);gap:var(--sp-8)}
+}

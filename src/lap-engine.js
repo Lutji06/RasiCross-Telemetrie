@@ -108,7 +108,9 @@
       valid: (o.now - o.lapStart) >= (o.minLapMs || 0),
     };
     part.laps.push(lap);
-    var isBest = part.bestLapMs == null || lap.timeMs < part.bestLapMs;
+    // Nur gueltige Runden koennen Bestzeit werden (sonst wurde eine zu
+    // kurze Runde zur schnellsten -- Fastest-Lap-Markierung, Delta-Referenz).
+    var isBest = lap.valid && (part.bestLapMs == null || lap.timeMs < part.bestLapMs);
     if (isBest) { part.bestLapMs = lap.timeMs; part.bestLapNum = lap.number; }
     return { lap: lap, isBest: isBest };
   }
@@ -163,10 +165,6 @@
                  intervalLapGap: intervalLapGap, distIntM: distIntM });
     }
     return out;
-  }
-
-  function leaderReachedTarget(ranked, targetLaps) {
-    return !!(ranked && ranked.length && ranked[0].laps >= targetLaps);
   }
 
   // Phase 32: Teilnehmer mit der absolut schnellsten gueltigen Runde im Rennen.
@@ -241,6 +239,20 @@
     return true;
   }
 
+  // Beim Laden wird ein laufendes Rennen pausiert. Als Pausenbeginn zaehlt
+  // der letzte Speicherzeitpunkt, nicht "jetzt": sonst liefe die Rennuhr
+  // ueber die ganze Zeit weiter, in der die App geschlossen oder abgestuerzt
+  // war (5 min Neustart = 5 min weniger Restzeit). Unbrauchbarer Zeitpunkt
+  // (fehlt, vor Rennstart, in der Zukunft) -> jetzt.
+  function pauseOnReload(r, savedAtMs, nowMs) {
+    if (!r || r.status !== 'running') return false;
+    var ok = typeof savedAtMs === 'number' && isFinite(savedAtMs)
+      && savedAtMs >= (r.startedAt || 0) && savedAtMs <= nowMs;
+    r.status = 'paused';
+    r.pausedAt = ok ? savedAtMs : nowMs;
+    return true;
+  }
+
   // ESM-Export (Phase 42): Default-Objekt = bisheriges window.RasiLapEngine
   export default {
     migrateRace: migrateRace,
@@ -255,11 +267,11 @@
     commitLap: commitLap,
     sectorBestUpdate: sectorBestUpdate,
     rankParticipants: rankParticipants,
-    leaderReachedTarget: leaderReachedTarget,
     fastestLapHolder: fastestLapHolder,
     positionGains: positionGains,
     applyDriverChange: applyDriverChange,
     currentDriverId: currentDriverId,
     lapClockNow: lapClockNow,
     shiftKartClock: shiftKartClock,
+    pauseOnReload: pauseOnReload,
   };

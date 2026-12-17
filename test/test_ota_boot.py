@@ -221,6 +221,65 @@ class TestBootloader(_Device):
         self.assertEqual(ota.read_state(self.root), "")
         self.assertEqual(tree(self.root)["app.mpy"], b"new")
 
+    def test_power_loss_during_confirm(self):
+        # Stromausfall waehrend confirm: ota_old/ ist schon teilweise geloescht
+        # (hier ausgerechnet die alte app.mpy). Der naechste Boot muss die neue
+        # Version starten -- nie ein Geraet ohne app.mpy hinterlassen.
+        stage(self.root, self.new)
+        self.assertEqual(boot.prepare(self.root), "trial")
+
+        class PowerLoss(BaseException):
+            pass
+        real_remove = ota.os.remove
+
+        def remove_then_cut(path):
+            real_remove(path)
+            if path.replace("\\", "/").endswith("ota_old/app.mpy"):
+                raise PowerLoss()
+        ota.os.remove = remove_then_cut
+        try:
+            with self.assertRaises(PowerLoss):
+                ota.confirm(self.root)
+        finally:
+            ota.os.remove = real_remove
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "ota_old")))  # Rest liegt noch
+
+        self.assertEqual(boot.prepare(self.root), "")
+        started = []
+
+        def importer():
+            started.append(tree(self.root)["app.mpy"])
+        boot.boot(self.root, importer=importer, reset=lambda: self.fail("kein Reset"))
+        self.assertEqual(started, [b"new"])
+        t = tree(self.root)
+        self.assertEqual((t["app.mpy"], t["frame.mpy"]), (b"new", b"newframe"))
+        self.assertEqual(json.loads(t["ota_manifest.json"])["id"], NEW_ID)
+        self.assertEqual(ota.read_state(self.root), "")
+        # Der Empfaenger raeumt den Rest beim naechsten Start weg.
+        ota.OtaReceiver(self.root)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "ota_old")))
+
+    def test_stale_old_dir_with_empty_state_is_ignored_and_removed(self):
+        write(self.root, "ota_old/app.mpy", b"uralt")
+        write(self.root, "ota_old/ota_manifest.json", manifest(OLD_ID, ["app.mpy"]))
+        before = tree(self.root)
+        self.assertEqual(ota.read_state(self.root), "")
+        self.assertEqual(boot.prepare(self.root), "")
+        calls = []
+        boot.boot(self.root, importer=lambda: calls.append(1), reset=None)
+        self.assertEqual(calls, [1])
+        self.assertEqual(tree(self.root), before)        # Bootlader stellt nichts zurueck
+        ota.OtaReceiver(self.root)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "ota_old")))
+        self.assertEqual(without_state(tree(self.root)), self.before)
+
+    def test_receiver_keeps_old_dir_during_trial(self):
+        stage(self.root, self.new)
+        boot.prepare(self.root)
+        ota.OtaReceiver(self.root)
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "ota_old")))
+        self.assert_new_installed()
+
     def test_normal_boot_touches_nothing(self):
         calls = []
         boot.boot(self.root, importer=lambda: calls.append(1), reset=None)

@@ -121,6 +121,25 @@ test('⚙-Button oeffnet Kart-Fenster; Rename im Fenster wirkt auf die Chip-Leis
   expect(errors).toEqual([]);
 });
 
+test('Demo sperrt das ESP-Update im Kart-Fenster und auf der Verbindungsseite', async () => {
+  await startDemo();
+  await page.waitForFunction(() => {
+    const h = document.getElementById('bridgeOtaHint');
+    return h && h.textContent.includes('Im Demo-Modus nicht verfügbar');
+  });
+  expect(await page.locator('#bridgeOtaBtn').isDisabled()).toBe(true);
+  await page.click('.nav-item[data-tab="karts"]');
+  await page.waitForFunction(() => document.querySelectorAll('#kartCardsList [data-action="settings"]').length >= 3);
+  const [winPage] = await Promise.all([
+    app.waitForEvent('window'),
+    page.click('#kartCardsList .kart-card:nth-child(2) [data-action="settings"]'),
+  ]);
+  await winPage.waitForSelector('#otaHint');
+  await expect(winPage.locator('#otaHint')).toContainText('Im Demo-Modus nicht verfügbar');
+  await expect(winPage.locator('#otaBtn')).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test('Fenster-Toggle wirkt nur auf sein Kart; Karte ist reine Status-Anzeige', async () => {
   await startDemo();
   await page.click('.nav-item[data-tab="karts"]');
@@ -184,10 +203,10 @@ test('Stats-Zeile auf der Karte; Dropdown-Abschnitt existiert nicht mehr', async
 });
 
 test('Alt-Save: default-Platzhalter wird geerbt statt als zweites Kart gelistet', async () => {
-  // Regression Phase 65: Save mit "default"-Bucket UND echtem Kart. Beide
-  // wurden beim Laden registriert, die Adoption in kartFor() war damit nie
-  // mehr faellig -- der Platzhalter stand als zweiter Chip in der Leiste,
-  // meist unter demselben Namen wie das echte Kart.
+  // Regression Phase 65: Save mit "default"-Bucket UND echtem Kart. Der
+  // Platzhalter stand als zweiter Chip in der Leiste, meist unter demselben
+  // Namen wie das echte Kart. Seit dem Review-Fix erbt das echte Kart die
+  // Werte schon beim Laden in der Persist-Map.
   // Der Save entsteht ueber den echten Persistenz-Pfad (saveData), nicht per
   // localStorage.setItem: ein laufender Debounce wuerde den ueberschreiben.
   await page.evaluate(() => {
@@ -202,13 +221,41 @@ test('Alt-Save: default-Platzhalter wird geerbt statt als zweites Kart gelistet'
   await page.reload();
   await page.waitForFunction(() =>
     !!(window.RasiTest && window.RasiTest.state && window.RasiTest.state.karts));
-  expect(await page.evaluate(() => RasiTest.state.karts.macs())).toEqual(['AA:BB:CC:DD:EE:07']);
+  // Gespeicherte Karts belegen nach dem Laden keinen Registry-Platz mehr
+  // (die Registry haelt nur Karts, die in dieser Sitzung funken). Gelistet
+  // wird nur das echte Kart, nicht der Platzhalter.
+  expect(await page.evaluate(() => RasiTest.state.karts.macs())).toEqual([]);
+  expect(await page.evaluate(() => RasiTest.kartRosterMacs())).toEqual(['AA:BB:CC:DD:EE:07']);
   // Der Erbe hat Kalibrierung und Motorstunden des Platzhalters uebernommen.
-  const erbe = await page.evaluate(() => {
-    const k = RasiTest.state.karts.get('AA:BB:CC:DD:EE:07');
-    return { gxZero: k.calibration.gxZero, totalMs: k.engine.totalMs };
-  });
+  const erbe = await page.evaluate(() => ({
+    gxZero: RasiTest.kartCalFor('AA:BB:CC:DD:EE:07').gxZero,
+    totalMs: RasiTest.kartEngineFor('AA:BB:CC:DD:EE:07').totalMs,
+  }));
   expect(erbe).toEqual({ gxZero: 0.42, totalMs: 1000 });
+  expect(errors).toEqual([]);
+});
+
+test('Neustart: vier gespeicherte Karts blockieren kein fuenftes', async () => {
+  // Review-Fix: loadData() legte fuer jedes je gespeicherte Kart einen
+  // Registry-Platz an. Mit vier bekannten Karts wurde ein fuenftes (z. B. ein
+  // getauschter ESP) nach jedem Neustart abgewiesen ("Max. 4 Karts").
+  const alt = ['AA:00:00:00:00:01', 'AA:00:00:00:00:02', 'AA:00:00:00:00:03', 'AA:00:00:00:00:04'];
+  await page.evaluate((macs) => {
+    macs.forEach((m) => RasiTest.processTelemetry({ from_mac: m, speed: 1, seq: 1 }));
+    window.saveData();
+  }, alt);
+  expect(await page.evaluate(() => RasiTest.state.karts.macs().length)).toBe(4);
+  await page.reload();
+  await page.waitForFunction(() =>
+    !!(window.RasiTest && window.RasiTest.state && window.RasiTest.state.karts));
+  const neu = 'BB:00:00:00:00:05';
+  const r = await page.evaluate((m) => {
+    RasiTest.processTelemetry({ from_mac: m, speed: 1, seq: 1 });
+    return { macs: RasiTest.state.karts.macs(), roster: RasiTest.kartRosterMacs() };
+  }, neu);
+  expect(r.macs).toEqual([neu]);
+  // Die alten Karts bleiben bekannt (Karts-Seite, Kalibrierung) -- nur offline.
+  for (const m of alt) expect(r.roster).toContain(m);
   expect(errors).toEqual([]);
 });
 

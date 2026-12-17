@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — store.js  (State + Persistenz, Phase 44)
-//  Herausgeloest aus rasicross.js — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (Phase 44).
 //  state/Buckets sind die einzige Quelle der Wahrheit (Phase 43).
 // ============================================================
 
@@ -11,6 +11,58 @@ import { setText, logTime, rcAlert } from './rasicross.js';
 
 const SAVE_KEY = 'rasicross_v96_data';
 
+// Ablage. In der Desktop-App eine Datei im Nutzerprofil (main.js,
+// rasicross-data.json): localStorage ist auf wenige MB begrenzt und lief
+// ueber eine Saison voll ("Speicher voll" -- danach wurde nichts mehr
+// gesichert). Im Browser-Modus bleibt localStorage. Ein localStorage-Stand
+// aus der Zeit vor der Datei wird beim ersten Start gelesen und bleibt
+// danach unberuehrt liegen.
+const _fileStore = (typeof window !== 'undefined' && window.rasiStore) ? window.rasiStore : null;
+function _persist(json) {
+  if (_fileStore) {
+    if (!_fileStore.save(json)) throw new Error('Datei konnte nicht geschrieben werden');
+  } else {
+    localStorage.setItem(SAVE_KEY, json);
+  }
+}
+function _readSaved() {
+  if (_fileStore) {
+    const raw = _fileStore.load();
+    if (raw) return raw;
+  }
+  return localStorage.getItem(SAVE_KEY);
+}
+function _clearSaved() {
+  if (_fileStore) _fileStore.clear();
+  localStorage.removeItem(SAVE_KEY);
+}
+// Schluessel, die aus einer Datei (Speicherstand, Import) nie uebernommen
+// werden: JSON.parse legt "__proto__" als eigene Eigenschaft an, und eine
+// Zuweisung darueber haette den Prototyp ALLER Objekte veraendert.
+const _UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function safeAssign(target, src) {
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return target;
+  for (const key of Object.keys(src)) {
+    if (!_UNSAFE_KEYS.has(key)) target[key] = src[key];
+  }
+  return target;
+}
+// Gespeicherte Einstellungen ueber die Defaults legen. Verschachtelte
+// Gruppen (tiles, drift, rollover) werden gemischt statt ersetzt -- sonst
+// verliert ein alter Stand jeden spaeter hinzugekommenen Unterwert.
+function mergeSettings(target, saved) {
+  if (!saved || typeof saved !== 'object') return target;
+  for (const key of Object.keys(saved)) {
+    if (_UNSAFE_KEYS.has(key)) continue;
+    const a = target[key], b = saved[key];
+    const bothObj = a && b && typeof a === 'object' && typeof b === 'object'
+      && !Array.isArray(a) && !Array.isArray(b);
+    if (bothObj) safeAssign(a, b);
+    else target[key] = b;
+  }
+  return target;
+}
+
 const state = {
   // Session
   sessionStart: Date.now(),
@@ -20,11 +72,12 @@ const state = {
   // beide Lese- und Schreibpfade nutzen den Selektor activeKart() (Phase 43).
   karts: KartRegistry.create(),
   activeKartMac: null,
+  // MAC des Karts, der gerade per Funk aktualisiert wird (ota-ui.js), sonst null.
+  otaUpdatingMac: null,
   // Live-Tab-Ansicht: 'single' (aktiver Kart) oder 'overview' (alle Karts).
   // Nicht persistiert; seit dem Seitenkonzept (Phase 65) aus der von
   // setLivePage() in live-ui.js gewaehlten Seite abgeleitet.
   liveView: 'single',
-  kartMeta: {},   // {mac: {name, color}} — gespiegelt aus localStorage
   // Settings (global/shared)
   serial: { connected: false, port: null, baud: 115200, portName: '--', autoReconnect: true, reconnectTimer: null, reconnectAttempts: 0, lastPath: null, dropped: false, autoConnected: false },
   demo: { running: false, interval: null, raf: null, t: 0, angle: -Math.PI/2, lapsDone: 0 },
@@ -71,9 +124,22 @@ function kartFor(mac) {
   // geschriebenen Felder gingen spurlos verloren.
   const k = (isNew && _emptyKart) ? state.karts.adopt(key, _emptyKart) : state.karts.get(key);
   if (isNew && _emptyKart && k === _emptyKart) _emptyKart = null;
+  // 9.6-Migration aus dem Speicherstand: Ein Alt-Stand (ein Kart, vor
+  // Multi-Kart) liegt unter dem "default"-Platzhalter in der Persist-Map.
+  // Das erste echte Kart ohne eigene Daten erbt ihn (frueher lag der
+  // Platzhalter dafuer in der Registry -- und belegte dort einen Platz).
+  if (k && isNew && key !== KartRegistry.DEFAULT_MAC && !RasiKartRoster.isDemoMac(key)
+      && !_persistedKarts.cal[key] && _persistedKarts.cal[KartRegistry.DEFAULT_MAC]) {
+    const dm = KartRegistry.DEFAULT_MAC;
+    for (const map of [_persistedKarts.cal, _persistedKarts.eng, _persistedKarts.stats, _persistedKarts.meta]) {
+      if (map[dm] && !map[key]) map[key] = map[dm];
+      delete map[dm];
+    }
+    saveDataDebounced();
+  }
   // Phase 39: bekannten MAC nach "Karts zuruecksetzen" aus der Persist-Map
   // rehydrieren (Kalibrierung + Motorstunden).
-  if (k && isNew && _persistedKarts.cal[key]) Object.assign(k.calibration, _persistedKarts.cal[key]);
+  if (k && isNew && _persistedKarts.cal[key]) safeAssign(k.calibration, _persistedKarts.cal[key]);
   if (k && isNew && _persistedKarts.eng[key]) {
     const pe = _persistedKarts.eng[key];
     Object.assign(k.engine, {
@@ -111,7 +177,7 @@ function kartFor(mac) {
 }
 
 let _saveTimer = null;
-let _quotaWarned = false;
+let _saveFailWarned = false;
 // Phase 39: zuletzt geladene/gespeicherte per-Kart-Persistenz. saveData()
 // merged Registry ueber diese Map, damit "Karts zuruecksetzen" (leere
 // Registry) Kalibrierung + Motorstunden NICHT verliert. Nur "Kart
@@ -137,6 +203,14 @@ function kartMetaFor(mac, idx) {
   const r = RasiKartRoster.ensureMeta(map, mac, idx);
   if (r.created && map === _persistedKarts.meta) saveDataDebounced();
   return r.entry;
+}
+// Reiner Lookup fuer Zeichen- und Render-Pfade (Karte, Rennliste,
+// Fahrerwechsel): legt NIE einen Eintrag an. kartMetaFor() wuerde fuer die
+// MAC eines alten Rennens einen Roster-Eintrag erzeugen und speichern.
+function kartMetaPeek(mac) {
+  const sessionOnly = RasiKartRoster.isDemoMac(mac) || mac === KartRegistry.DEFAULT_MAC;
+  const map = sessionOnly ? _demoMeta : _persistedKarts.meta;
+  return Object.prototype.hasOwnProperty.call(map, mac) ? map[mac] : null;
 }
 function updateKartMeta(mac, patch) {
   const m = kartMetaFor(mac, Math.max(0, state.karts.macs().indexOf(mac)));
@@ -189,57 +263,143 @@ function _persistRace(r) {
   }
   return changed ? Object.assign({}, r, { participants: parts }) : r;
 }
-function saveData() {
-  try {
+// Registry-Stand der Sitzung in die Persist-Map uebernehmen. Die Map ist
+// die Quelle fuer alle bekannten Karts -- auch fuer die, die gerade nicht
+// funken (Karts-Seite, Einstellungsfenster, Rueckkehr nach "Karts
+// zuruecksetzen"). Demo-Karts (DE:MO:*) werden nie persistiert.
+function _syncRegistryToPersisted() {
+  const cal = Object.assign({}, _persistedKarts.cal);
+  const eng = Object.assign({}, _persistedKarts.eng);
+  const stats = Object.assign({}, _persistedKarts.stats);
+  for (const mac of state.karts.macs()) {
+    if (RasiKartRoster.isDemoMac(mac)) continue;
+    const kk = state.karts.get(mac);
+    cal[mac] = kk.calibration;
+    eng[mac] = { totalMs: kk.engine.totalMs, lastServiceMs: kk.engine.lastServiceMs, serviceIntervalH: kk.engine.serviceIntervalH };
+    stats[mac] = { odoM: kk.stats.odoM, moveMs: kk.stats.moveMs, topKmh: kk.stats.topKmh };
+  }
+  _persistedKarts.cal = cal;
+  _persistedKarts.eng = eng;
+  _persistedKarts.stats = stats;
+}
+// Baut den Speicherstand. fullTraces=true (Export) laesst die Speed-Verlaeufe
+// in voller Aufloesung; der gespeicherte Stand bekommt sie ausgeduennt.
+// Legacy-Felder (calibration/engine) kommen fuer Downgrade-Gnade aus dem
+// aktiven Kart.
+function buildPayload(fullTraces) {
     const k = activeKart();
-    // Per-Kart Kalibrierung + Motorlaufzeit (keyed by MAC). Legacy-Felder
-    // (calibration/engine) bleiben fuer Downgrade-Gnade aus dem aktiven Kart.
-    const _kartsCal = Object.assign({}, _persistedKarts.cal);
-    const _kartsEngine = Object.assign({}, _persistedKarts.eng);
-    const _kartsStats = Object.assign({}, _persistedKarts.stats);
-    for (const mac of state.karts.macs()) {
-      if (mac.indexOf('DE:MO:') === 0) continue;   // Demo-Karts nie persistieren
-      const kk = state.karts.get(mac);
-      _kartsCal[mac] = kk.calibration;
-      _kartsEngine[mac] = { totalMs: kk.engine.totalMs, lastServiceMs: kk.engine.lastServiceMs, serviceIntervalH: kk.engine.serviceIntervalH };
-      _kartsStats[mac] = { odoM: kk.stats.odoM, moveMs: kk.stats.moveMs, topKmh: kk.stats.topKmh };
-    }
-    _persistedKarts.cal = _kartsCal;
-    _persistedKarts.eng = _kartsEngine;
-    _persistedKarts.stats = _kartsStats;
-    const payload = {
+    _syncRegistryToPersisted();
+    const _kartsCal = _persistedKarts.cal;
+    const _kartsEngine = _persistedKarts.eng;
+    const _kartsStats = _persistedKarts.stats;
+    return {
       version: '9.6', savedAt: new Date().toISOString(),
       settings: state.settings, calibration: k.calibration, theme: state.theme,
       kartsCal: _kartsCal, kartsEngine: _kartsEngine,
       kartsStats: _kartsStats,
       kartsMeta: _persistedKarts.meta,
-      drivers: state.drivers, races: state.races.map(_persistRace), savedTracks: state.savedTracks,
+      drivers: state.drivers, races: fullTraces ? state.races : state.races.map(_persistRace), savedTracks: state.savedTracks,
       activeRaceId: state.activeRaceId, selectedRaceId: state.selectedRaceId,
       activeTrackId: state.activeTrackId,
       track: state.track, startGate: state.startGate, sectors: { boundaries: state.sectors.boundaries, manual: state.sectors.manual },
       engine: { totalMs: k.engine.totalMs, lastServiceMs: k.engine.lastServiceMs, serviceIntervalH: k.engine.serviceIntervalH }
     };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+}
+// Nach einem Import steht der neue Stand schon im localStorage; bis zum
+// Neuladen darf ihn kein Speichern (Debounce, beforeunload, Quit) mit dem
+// alten Zustand aus dem RAM ueberschreiben.
+let _importPending = false;
+function saveData() {
+  if (_importPending) return;
+  try {
+    _persist(JSON.stringify(buildPayload(false)));
     setText('storageState', 'Gespeichert ' + logTime());
+    _saveFailWarned = false;          // wieder gesund -> naechster Fehler meldet sich erneut
   } catch (e) {
     console.warn('saveData:', e);
     const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
-    setText('storageState', quota ? 'Speicher voll!' : 'Fehler');
-    if (quota && !_quotaWarned) {
-      _quotaWarned = true;
-      rcAlert('Der lokale Speicher ist voll — Änderungen werden nicht mehr gespeichert! ' +
-              'Bitte alte Rennen löschen (Renn-Tab) oder vorher über Einstellungen → ' +
-              '"Alle Daten exportieren" sichern.', 'Speicher voll');
+    setText('storageState', quota ? 'Speicher voll' : 'Fehler');
+    // Jeder Speicherfehler meldet sich einmal laut -- frueher nur der volle
+    // localStorage. In der Desktop-App (Datei; Platte voll, Datei gesperrt)
+    // stand nur klein "Fehler" in der Statuszeile, und danach wurde stumm
+    // nichts mehr gesichert.
+    if (!_saveFailWarned) {
+      _saveFailWarned = true;
+      rcAlert(quota
+        ? 'Der lokale Speicher ist voll — Änderungen werden nicht mehr gespeichert! ' +
+          'Bitte alte Rennen löschen (Renn-Tab) oder vorher über Einstellungen → ' +
+          '"Alle Daten exportieren" sichern.'
+        : 'Die Daten konnten nicht gespeichert werden (' + ((e && e.message) || e) + '). ' +
+          'Änderungen gehen beim Beenden verloren. Bitte freien Speicherplatz prüfen ' +
+          'und über Einstellungen → "Alle Daten exportieren" sichern.',
+        quota ? 'Speicher voll' : 'Speichern fehlgeschlagen');
     }
   }
+}
+// Vollstaendige Sicherung: derselbe Stand wie im localStorage (inkl.
+// Kalibrierung, Motorstunden, Statistik, Namen/Farben je Kart).
+function exportPayload() {
+  const p = buildPayload(true);
+  p.exportedAt = p.savedAt;
+  return p;
+}
+// Sicherung einspielen. Felder, die der Datei fehlen (alte Exporte kannten
+// keine Per-Kart-Daten), bleiben auf dem aktuellen Stand. Wirft bei
+// unbrauchbarer Datei oder vollem Speicher; danach muss neu geladen werden.
+function importPayload(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('Keine RasiCross-Sicherung.');
+  const known = ['settings', 'drivers', 'races', 'savedTracks', 'kartsMeta', 'kartsCal', 'track'];
+  if (!known.some(key => d[key] != null)) throw new Error('Keine RasiCross-Sicherung.');
+  // Grobe Formpruefung: was die Datei mitbringt, muss den erwarteten Typ
+  // haben -- sonst laedt loadData() nach dem Neustart nur die Haelfte und
+  // das naechste Speichern ueberschreibt den Rest.
+  const lists = ['drivers', 'races', 'savedTracks'];
+  const maps = ['settings', 'kartsMeta', 'kartsCal', 'kartsEngine', 'kartsStats', 'track', 'startGate', 'sectors'];
+  for (const key of lists) {
+    if (d[key] != null && !Array.isArray(d[key])) throw new Error('Sicherung beschädigt: "' + key + '" ist keine Liste.');
+  }
+  for (const key of maps) {
+    if (d[key] != null && (typeof d[key] !== 'object' || Array.isArray(d[key]))) {
+      throw new Error('Sicherung beschädigt: "' + key + '" hat das falsche Format.');
+    }
+  }
+  for (const key of lists) {
+    if (Array.isArray(d[key]) && d[key].some(x => !x || typeof x !== 'object' || Array.isArray(x))) {
+      throw new Error('Sicherung beschädigt: "' + key + '" enthält ungültige Einträge.');
+    }
+  }
+  const merged = safeAssign(buildPayload(false), d);
+  if (!d.savedAt) merged.savedAt = d.exportedAt || new Date().toISOString();
+  // Alt-Export (ein Kart, ohne Per-Kart-Maps): Kalibrierung und Motorstunden
+  // dem aktiven echten Kart zuordnen -- loadData() zieht kartsCal vor.
+  const mac = state.karts.activeMac();
+  if (mac && !RasiKartRoster.isDemoMac(mac)) {
+    if (!d.kartsCal && d.calibration) {
+      merged.kartsCal = Object.assign({}, merged.kartsCal, { [mac]: d.calibration });
+    }
+    if (!d.kartsEngine && d.engine) {
+      merged.kartsEngine = Object.assign({}, merged.kartsEngine, { [mac]: d.engine });
+    }
+  }
+  if (Array.isArray(merged.races)) merged.races = merged.races.map(_persistRace);
+  clearTimeout(_saveTimer);
+  _persist(JSON.stringify(merged));
+  _importPending = true;
+}
+// "Alle Daten loeschen": Stand entfernen und Speichern sperren -- sonst
+// schreibt der beforeunload-Handler beim Neuladen alles wieder zurueck.
+function clearSavedData() {
+  clearTimeout(_saveTimer);
+  _clearSaved();
+  _importPending = true;
 }
 function saveDataDebounced() { clearTimeout(_saveTimer); _saveTimer = setTimeout(saveData, 400); }
 function loadData() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = _readSaved();
     if (!raw) return;
     const d = JSON.parse(raw);
-    if (d.settings) Object.assign(state.settings, d.settings);
+    if (d.settings) mergeSettings(state.settings, d.settings);
     if (d.theme) state.theme = d.theme;
     if (Array.isArray(d.drivers)) state.drivers = d.drivers;
     if (Array.isArray(d.races)) {
@@ -248,14 +408,16 @@ function loadData() {
       // (idempotent, additiv — Top-Level laps/stints bleiben erhalten).
       state.races.forEach(r => RasiLapEngine.migrateRace(r, KartRegistry.DEFAULT_MAC));
       // Pause running races on reload
-      state.races.forEach(r => { if (r.status === 'running') { r.status = 'paused'; r.pausedAt = Date.now(); } });
+      // (Pausenbeginn = letzter Speicherzeitpunkt, siehe pauseOnReload)
+      const _savedAt = d.savedAt ? Date.parse(d.savedAt) : NaN;
+      state.races.forEach(r => RasiLapEngine.pauseOnReload(r, _savedAt, Date.now()));
     }
     if (Array.isArray(d.savedTracks)) state.savedTracks = d.savedTracks;
     if (d.activeRaceId) state.activeRaceId = d.activeRaceId;
     if (d.selectedRaceId) state.selectedRaceId = d.selectedRaceId;
     if (d.activeTrackId) state.activeTrackId = d.activeTrackId;
-    if (d.track) Object.assign(state.track, d.track);
-    if (d.startGate) Object.assign(state.startGate, d.startGate);
+    if (d.track) safeAssign(state.track, d.track);
+    if (d.startGate) safeAssign(state.startGate, d.startGate);
     if (d.sectors) {
       if (Array.isArray(d.sectors.boundaries)) state.sectors.boundaries = d.sectors.boundaries;
       if (typeof d.sectors.manual === 'boolean') state.sectors.manual = d.sectors.manual;
@@ -275,25 +437,54 @@ function loadData() {
                                           KartRegistry.DEFAULT_MAC)) {
       saveDataDebounced();
     }
-    for (const mac of new Set([...Object.keys(_cal), ...Object.keys(_eng), ...Object.keys(_stats)])) {
-      const kk = state.karts.get(mac);   // legt Bucket an (Cap beachtet)
-      if (!kk) continue;
-      if (_cal[mac]) Object.assign(kk.calibration, _cal[mac]);
-      if (_eng[mac]) Object.assign(kk.engine, {
-        totalMs: Number(_eng[mac].totalMs) || 0,
-        lastServiceMs: Number(_eng[mac].lastServiceMs) || 0,
-        serviceIntervalH: _eng[mac].serviceIntervalH != null ? (Number(_eng[mac].serviceIntervalH) || 10) : 10,
-      });
-      if (_stats[mac]) Object.assign(kk.stats, {
-        odoM: Number(_stats[mac].odoM) || 0,
-        moveMs: Number(_stats[mac].moveMs) || 0,
-        topKmh: Number(_stats[mac].topKmh) || 0,
-      });
+    // Gespeicherte Karts landen NUR in der Persist-Map, nicht in der
+    // Registry. Die Registry haelt die Karts dieser Sitzung: frueher belegte
+    // jedes je gespeicherte Kart beim Start einen der vier Plaetze -- ein
+    // fuenftes (z. B. ein getauschter ESP) wurde abgewiesen, Offline-Karts
+    // wurden Rennteilnehmer und galten auf der Karts-Seite als online.
+    // kartFor() holt Kalibrierung/Motor/Statistik beim ersten Paket zurueck;
+    // bis dahin lesen kartCalFor & Co. aus der Persist-Map.
+    // Karts der Registry, die schon vor dem Laden funkten, werden ebenfalls
+    // nachgezogen (kommt in der Praxis nicht vor, haelt aber die Daten).
+    const _clean = (src) => {
+      const out = {};
+      for (const mac of Object.keys(src)) {
+        if (_UNSAFE_KEYS.has(mac) || !src[mac] || typeof src[mac] !== 'object') continue;
+        out[mac] = src[mac];
+      }
+      return out;
+    };
+    const _calC = _clean(_cal), _engC = _clean(_eng), _statsC = _clean(_stats), _metaC = _clean(_meta);
+    for (const mac of Object.keys(_engC)) {
+      const e = _engC[mac];
+      _engC[mac] = {
+        totalMs: Number(e.totalMs) || 0,
+        lastServiceMs: Number(e.lastServiceMs) || 0,
+        serviceIntervalH: e.serviceIntervalH != null ? (Number(e.serviceIntervalH) || 10) : 10,
+      };
     }
-    Object.assign(_persistedKarts.cal, _cal);
-    Object.assign(_persistedKarts.eng, _eng);
-    Object.assign(_persistedKarts.stats, _stats);
-    Object.assign(_persistedKarts.meta, _meta);
+    // Namen/Farben landen in HTML-Attributen und Texten: nur Text und
+    // echte Hex-Farben uebernehmen (eine praeparierte Sicherung koennte
+    // sonst Markup einschleusen).
+    for (const mac of Object.keys(_metaC)) {
+      const m = _metaC[mac];
+      if (typeof m.name !== 'string') m.name = String(m.name == null ? '' : m.name);
+      if (!RasiKartRoster.isHexColor(m.color)) m.color = RasiKartRoster.PALETTE[0];
+    }
+    for (const mac of Object.keys(_statsC)) {
+      const s = _statsC[mac];
+      _statsC[mac] = { odoM: Number(s.odoM) || 0, moveMs: Number(s.moveMs) || 0, topKmh: Number(s.topKmh) || 0 };
+    }
+    Object.assign(_persistedKarts.cal, _calC);
+    Object.assign(_persistedKarts.eng, _engC);
+    Object.assign(_persistedKarts.stats, _statsC);
+    Object.assign(_persistedKarts.meta, _metaC);
+    for (const mac of state.karts.macs()) {
+      const kk = state.karts.get(mac);
+      if (_calC[mac]) safeAssign(kk.calibration, _calC[mac]);
+      if (_engC[mac]) Object.assign(kk.engine, _engC[mac]);
+      if (_statsC[mac]) Object.assign(kk.stats, _statsC[mac]);
+    }
     state.activeKartMac = state.karts.activeMac();
   } catch (e) { console.warn('loadData:', e); }
 }
@@ -311,6 +502,7 @@ window.addEventListener('beforeunload', saveData);
 
 export {
   SAVE_KEY, state, activeKart, kartFor, rasiPersistForget,
-  kartMetaFor, updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor, kartStatsFor,
+  kartMetaFor, kartMetaPeek, updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor, kartStatsFor,
   saveData, saveDataDebounced, loadData, migrateLegacyKartMeta,
+  exportPayload, importPayload, clearSavedData,
 };

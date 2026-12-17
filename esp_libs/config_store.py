@@ -1,6 +1,6 @@
 # ============================================================
 #  RasiCross — config_store.py  (Live-Config + NVS, Phase 45)
-#  Herausgeloest aus sender.py — NUR bewegt, nicht geaendert.
+#  Herausgeloest aus sender.py (Phase 45).
 #  Config ist ein Klassen-Objekt: apply_config-Mutationen sind in
 #  allen Modulen sichtbar (from config_store import Config).
 # ============================================================
@@ -23,6 +23,14 @@ class Config:
     #   BRIDGE_MAC = ubinascii.unhexlify("aabbccddeeff")
     # Default = leer -> immer Auto-Pairing.
     BRIDGE_MAC = b""
+    # Fremde Bridge: Das Kart merkt sich seine Bridge im NVS ("Heimat").
+    # Das Hello einer ANDEREN Bridge zaehlt erst, wenn die aktuelle so lange
+    # kein Paket mehr bestaetigt hat -- sonst wechselte ein Kart bei zwei
+    # RasiCross-Systemen am selben Ort alle paar Sekunden die Seite.
+    BRIDGE_GRACE_MS  = 10000
+    # So lange ununterbrochen an einer fremden Bridge, ohne dass sich die
+    # Heimat meldet -> sie wird die neue Heimat (Bridge getauscht).
+    BRIDGE_REHOME_MS = 300000
     ESPNOW_CHANNEL  = 1                              # muss bei beiden gleich
 
     # Pins
@@ -43,9 +51,11 @@ class Config:
     WHEEL_CIRC_M    = 0.0        # Radumfang in Meter (0 = GPS-Speed nutzen)
     GEAR_RATIO      = 1.0        # Wellenumdrehungen je Radumdrehung (1.0 = 1:1)
 
-    # Batterie (A3) — None = Feature aus. NUR ADC1-Pins (GPIO 32-39);
-    # ADC2 ist bei aktivem WiFi/ESP-NOW gesperrt!
-    BATT_ADC_PIN    = 34       # z.B. 34. None -> Battery-Klasse inert
+    # Batterie (A3) — None = Feature ganz aus. NUR ADC1-Pins (GPIO 32-39);
+    # ADC2 ist bei aktivem WiFi/ESP-NOW gesperrt! Ist kein Teiler verdrahtet,
+    # erkennt der Sender das an der unplausiblen Zellspannung und sendet
+    # keine Akkuwerte (calc.battery_connected).
+    BATT_ADC_PIN    = 34
     BATT_DIVIDER    = 2.0      # externer Teiler Vin/Vadc (2x 10k: halbiert)
     BATT_CELLS      = 1          # Zellen in SERIE (Pack-Spannung -> Per-Cell + SoC).
     #                              Parallel verschaltete Zellen zaehlen NICHT: 2x 18650
@@ -114,7 +124,7 @@ def config_snapshot(rpm_counter):
 
 # Kompakte Funk-Keys fuers config_ack: die langen NVS-/Dashboard-Keys
 # sprengen das 250-B-ESP-NOW-Limit. Gegenstueck: ESP_CFG_FIELDS in
-# rasicross.js (Dashboard mappt sie zurueck auf die Formular-Inputs).
+# src/esp-config.js (Dashboard mappt sie zurueck auf die Formular-Inputs).
 _ACK_KEYS = {
     "send_ms": "sm",
     "pulses_per_rev": "ppr", "wheel_circ_m": "wc", "gear_ratio": "gear",
@@ -253,3 +263,25 @@ def apply_config(cfg, rpm_counter, store=None, imu=None):
     log("config", "übernommen:", cfg)
     if store:
         store.save(rpm_counter, imu)
+
+
+def handle_control(pkt, link, rpm_counter, cfg_store, imu):
+    """Ein Steuerpaket der Bridge ausfuehren (radio.recv hat den Absender
+    schon geprueft)."""
+    kind, data = pkt
+    if kind == "config":
+        apply_config(data, rpm_counter, cfg_store, imu)
+        link.send_json(config_ack(rpm_counter))
+    elif kind == "config_get":
+        # Dashboard will den Ist-Stand lesen (z.B. direkt nach Connect)
+        link.send_json(config_ack(rpm_counter))
+    elif kind == "imu_calibrate":
+        action = data.get("action", "auto")
+        if action == "reset":
+            imu.reset_calibration()
+            cfg_store.save(rpm_counter, imu)   # genullte Offsets persistieren
+            log("config", "IMU-Kalibrierung zurueckgesetzt")
+        elif imu.start_calibration(data.get("duration_ms", 2000)):
+            log("config", "IMU-Kalibrierung gestartet")
+    elif kind == "bridge_hello":
+        log("config", "Bridge hat sich gemeldet")

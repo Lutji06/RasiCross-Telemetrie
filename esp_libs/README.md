@@ -5,6 +5,8 @@ Sie liefern die Schnittstellen für die Sensoren.
 
 ## Was du brauchst
 
+Diese Quelldateien liegen in diesem Ordner bzw. im Projekt. Du kopierst sie **nicht von Hand**: `npm run build:fw` kompiliert sie zu einem Paket, `scripts/esp_install.py` spielt es auf den ESP (Abschnitt 3). Die Liste zeigt nur, was wohin gehört.
+
 ### Auf BEIDEN ESPs (Sender + Bridge)
 - **`frame.py`** — Binär-Protokoll-Codec (Pflicht! Ohne sie startet die Bridge nicht und der Sender sendet keine Telemetrie)
 
@@ -33,9 +35,9 @@ esptool.py --port COM3 --baud 460800 write_flash 0x1000 esp32-xxx.bin
 
 Download: https://micropython.org/download/ESP32_GENERIC/
 
-**Wichtig: MicroPython Version 1.21 oder neuer** — `espnow` und die RSSI-Auswertung (`peers_table`) sind erst ab dieser Version dabei.
+**Wichtig: genau MicroPython 1.28** — die Update-Pakete sind mit `mpy-cross` 1.28 gebaut und laufen nur auf dieser Grundfirmware. `scripts/esp_install.py` prüft die Version auf dem Gerät und bricht mit einem Hinweis ab, wenn sie nicht passt.
 
-### 2. Programme vorkompilieren (mpy-cross) — PFLICHT ab MicroPython 1.28
+### 2. Programme bauen (`npm run build:fw`, kompiliert mit mpy-cross)
 
 `sender.py` und `bridge.py` dürfen **nicht mehr als `.py` direkt aufs Gerät**.
 Grund: MicroPython kompiliert `main.py` beim Boot auf dem Chip. Bei so
@@ -45,44 +47,41 @@ Start mit `OSError: WiFi Out of Memory` und hängt in einer
 Watchdog-Bootschleife. Vorkompiliertes Bytecode (`.mpy`) braucht beim
 Laden nur einen Bruchteil des RAMs und umgeht das Problem komplett.
 
-```bash
-pip install mpy-cross
-python -m mpy_cross -o app.mpy sender.py     # fuer den Kart-ESP
-python -m mpy_cross -o app.mpy bridge.py     # fuer die Bridge (separat!)
-```
+Das übernimmt jetzt der Build: `npm run build:fw` kompiliert alle Dateien
+mit `mpy-cross` (genau Version 1.28, passend zur MicroPython-Grundfirmware)
+und legt je Gerät ein Paket ab:
 
-Auf dem Gerät liegt dann `app.mpy` plus ein Mini-`main.py` mit nur:
+- `build/esp-fw/sender/` und `build/esp-fw/bridge/` (je `manifest.json` + `.mpy`-Dateien)
+- `build/esp-fw/main_stub.py` (der Bootlader, wird als `main.py` installiert)
 
-```python
-# Programm ist vorkompiliert (app.mpy, mpy-cross) -- der On-Device-Compile
-# der grossen .py wuerde dem WiFi-Treiber den RAM wegfressen.
-import app
-```
+### 3. Einmalige Installation mit `esp_install.py`
 
-### 3. Mit mpremote (CLI) — komplette Prozedur
+Voraussetzung: Python mit `mpy-cross` (in genau dieser Version) und `mpremote`,
+im Projekt-Wurzelverzeichnis ein `npm install`.
 
 ```bash
-# ── Sender (Kart-ESP) ──
-python -m mpy_cross -o app.mpy ../sender.py
-mpremote connect COM3 cp mpu6050.py :mpu6050.py
-mpremote connect COM3 cp micropyGPS.py :micropyGPS.py
-mpremote connect COM3 cp frame.py :frame.py
-mpremote connect COM3 cp calc.py :calc.py
-mpremote connect COM3 cp config_store.py :config_store.py
-mpremote connect COM3 cp radio.py :radio.py
-mpremote connect COM3 cp imu_task.py :imu_task.py
-mpremote connect COM3 cp gps_task.py :gps_task.py
-mpremote connect COM3 cp app.mpy :app.mpy
-mpremote connect COM3 cp main_stub.py :main.py
-
-# ── Bridge (Boxen-ESP) ──
-python -m mpy_cross -o app.mpy ../bridge.py
-mpremote connect COM4 cp frame.py :frame.py
-mpremote connect COM4 cp app.mpy :app.mpy
-mpremote connect COM4 cp main_stub.py :main.py
+pip install mpy-cross==1.28.0.post2 mpremote
+npm run build:fw
+python scripts/esp_install.py bridge COM4
+python scripts/esp_install.py sender COM3
 ```
 
-`main_stub.py` ist das Mini-`main.py` aus Schritt 2 (liegt in diesem Ordner).
+Das Skript arbeitet per `mpremote`: Zuerst benennt es das laufende
+`main.py` in `main_prev.py` um und startet den ESP neu — so läuft während der
+Installation kein Programm und kein Watchdog. Eine `boot.py`, die selbst Code
+startet, wird ebenso als `boot_prev.py` geparkt (sonst käme der Bootlader in
+`main.py` nie zum Zug); die `boot.py` ab Werk enthält nur Kommentare und bleibt. Dann prüft es, ob auf dem Gerät
+MicroPython 1.28 läuft, und bricht sonst ab. In einer einzigen Sitzung löscht
+es alte `.py`-Dateien (eine `x.py` hätte beim Import Vorrang vor `x.mpy`, auch
+`app.py`) sowie Reste früherer Updates (`ota_state`, `ota_new/`, `ota_old/`),
+kopiert die Paketdateien und `ota_manifest.json` (die Paket-Kennung),
+installiert den Bootlader `main_stub.py` als `main.py` und startet den ESP
+neu. Jeder Fehler außer „Datei gibt es nicht“ bricht mit Meldung ab. Gibt es
+das Paket noch nicht, bricht es mit dem Hinweis auf `npm run build:fw` ab.
+Pro Kart-ESP den Aufruf mit dem jeweiligen COM-Port wiederholen.
+
+Danach kommen alle Updates aus der App; ein Kabel braucht es nur noch für
+eine neue MicroPython-Grundfirmware.
 
 **Wenn der ESP in einer Crash-Schleife hängt** (Watchdog resettet alle
 paar Sekunden, mpremote meldet `could not enter raw repl`): Reset-Taste
@@ -90,11 +89,16 @@ drücken und in den ersten ~2 s in einem seriellen Terminal mehrfach
 Strg-C senden — das unterbricht `main.py`, bevor der Watchdog scharf
 wird. Danach funktioniert mpremote wieder.
 
-### 4. Mit Thonny (GUI)
-1. Thonny öffnen, ESP32 als Interpreter wählen
-2. Linke Seite: Datei-Browser auf dem ESP32
-3. Diese Dateien per Drag-and-Drop ins ESP32-Root kopieren
-4. ESP32 reset (RESET-Taste oder Thonny → Stop/Restart backend)
+### 4. Thonny (GUI) — nur für lose Experimente
+
+Nicht für ein Gerät im Einsatz. Ein Gerät, das per Thonny bespielt wurde,
+lässt sich nicht aus der App aktualisieren. Dafür gilt:
+
+- **Keine `.py`-Bibliotheken** aufs Gerät: Eine `x.py` hat beim Import Vorrang vor `x.mpy`, spätere Updates hätten keine Wirkung.
+- **Kein `sender.py`/`bridge.py` als `.py`**: sonst die WiFi-OOM-Bootschleife (siehe Abschnitt 2).
+- **Kein `main.py` ohne Stub und Manifest**: Ohne `main_stub.py` als `main.py` und `ota_manifest.json` klappt das Funk-Update nicht.
+
+Für den Einsatz immer `python scripts/esp_install.py <sender|bridge> <PORT>` (Abschnitt 3).
 
 ## Update-Ablage auf dem Gerät (Phase 72)
 
@@ -121,9 +125,8 @@ jetzt der **Bootlader**, der umschaltet und bei Fehlschlag zurückrollt.
 Jeder Schritt ist wiederholbar: Ein Stromausfall mitten im Umschalten
 oder Rückfall wird beim nächsten Boot zu Ende geführt.
 
-Die Anbindung an Funk und App folgt in den nächsten Phasen —
-`sender.py` und `bridge.py` nutzen `ota.py` noch nicht, die
-Flash-Prozedur oben gilt unverändert.
+Funk und App nutzen `ota.py` für das Update aus der App; die
+Abnahme am Gerät steht in [docs/OTA-ABNAHME.md](../docs/OTA-ABNAHME.md).
 
 ## PC-Treiber (Windows)
 

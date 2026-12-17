@@ -4,12 +4,13 @@
 #  Rolle:    Mäher-seitiger ESP. Sammelt Sensordaten und sendet
 #            sie via ESP-NOW an die Bridge (Boxengasse).
 #
-#  Sensoren: Hall (RPM), MPU-6050 (Gx,Gy), GPS (NMEA).
+#  Sensoren: Hall (RPM), MPU-9250/MPU-6050 (G, Gier, Roll), GPS (NMEA).
 #
-#  Pins (Standard, im Config-Block änderbar):
+#  Pins (Standard, im Config-Block in esp_libs/config_store.py änderbar):
 #    Hall      → GPIO 4    (INPUT, PULL-UP, falling-edge IRQ)
-#    MPU-6050  → I2C  SDA=21  SCL=22
-#    GPS       → UART2  RX=16  TX=17  (9600 Baud)
+#    IMU       → I2C  SDA=21  SCL=22
+#    GPS       → UART2  RX=17  TX=16  (9600 Baud, gekreuzt: GPS-TX an GPIO 17)
+#    Akku-ADC  → GPIO 34 (optional, über Spannungsteiler)
 #    Status-LED→ GPIO 2 (onboard)
 #
 #  Was ist neu vs. v8:
@@ -34,7 +35,13 @@ try:
 except ImportError:
     _HAS_CALC = False
 
-from config_store import Config, log, ConfigStore, apply_config, config_ack
+try:
+    import ota
+    _HAS_OTA = True
+except ImportError:
+    _HAS_OTA = False
+
+from config_store import Config, log, ConfigStore, handle_control
 from imu_task import IMU
 from gps_task import GPS
 from radio import ESPNowLink
@@ -185,6 +192,7 @@ class Battery:
         self._vbat = 0.0
         self._soc = 0
         self._warn = 0
+        self._present = False
         pin = Config.BATT_ADC_PIN
         if pin is None or not _HAS_CALC:
             return
@@ -200,6 +208,11 @@ class Battery:
     def active(self):
         return self._adc is not None
 
+    @property
+    def present(self):
+        """ADC aktiv UND ein Akku plausibel angeschlossen (letzte Messung)."""
+        return self._adc is not None and self._present
+
     def read(self):
         """Misst und aktualisiert vbat/soc/warn. No-op wenn inert."""
         if self._adc is None:
@@ -212,6 +225,7 @@ class Battery:
                                          Config.BATT_DIVIDER,
                                          Config.BATT_CAL)
         vcell = calc.battery_cell_v(self._vbat, Config.BATT_CELLS)
+        self._present = calc.battery_connected(vcell)
         self._soc = calc.battery_soc(vcell)
         self._warn = calc.battery_warn(vcell,
                                        Config.BATT_CELL_WARN,
@@ -309,6 +323,17 @@ def main():
     gc.collect()
     log("init", "Heap frei nach Boot:", gc.mem_free(), "Bytes")
 
+    # Update aus der App (ota.py): Empfaenger + Probelauf-Waechter.
+    rx = guard = None
+    info_sent = False
+    if _HAS_OTA:
+        try:
+            rx = ota.OtaReceiver(root=ota.ROOT, dev="kart")
+            guard = ota.TrialGuard(root=ota.ROOT, now_ms=utime.ticks_ms())
+        except Exception as e:             # noqa: BLE001
+            log("ota", "Init fehler, OTA aus:", e)
+            rx = guard = None
+
     # Lokaler Zustand
     last_send = utime.ticks_ms()
     imu_was_calibrating = False
@@ -334,24 +359,22 @@ def main():
         # ── Rückkanal ──
         pkt = link.recv()
         if pkt:
-            kind, data = pkt
-            if kind == "config":
-                apply_config(data, rpm_counter, cfg_store, imu)
-                link.send_json(config_ack(rpm_counter))
-            elif kind == "config_get":
-                # Dashboard will den Ist-Stand lesen (z.B. direkt nach Connect)
-                link.send_json(config_ack(rpm_counter))
-            elif kind == "imu_calibrate":
-                action = data.get("action", "auto")
-                if action == "reset":
-                    imu.reset_calibration()
-                    cfg_store.save(rpm_counter, imu)   # genullte Offsets persistieren
-                    log("config", "IMU-Kalibrierung zurueckgesetzt")
+            # Ein unbrauchbares Steuerpaket darf die Hauptschleife nie
+            # beenden -- sonst startet der Watchdog das Kart mitten im Rennen neu.
+            try:
+                if rx is not None and pkt[0].startswith("ota_"):
+                    reply = rx.handle(pkt[1], now)
+                    if reply is not None:
+                        link.send_json(reply)
+                    if rx.active:
+                        # Update-Modus: Telemetrie ruht bis Ende/Timeout.
+                        ota.run_update_mode(link, wdt, rx, utime.ticks_ms,
+                                            utime.sleep_ms, reset)
+                        last_send = utime.ticks_ms()
                 else:
-                    if imu.start_calibration(int(data.get("duration_ms", 2000))):
-                        log("config", "IMU-Kalibrierung gestartet")
-            elif kind == "bridge_hello":
-                log("config", "Bridge hat sich gemeldet")
+                    handle_control(pkt, link, rpm_counter, cfg_store, imu)
+            except Exception as e:             # noqa: BLE001
+                log("config", "Steuerpaket verworfen:", e)
 
         # ── Telemetrie senden ──
         # Adaptive Rate: bei vielen Fehlern in Folge langsamer senden
@@ -399,7 +422,9 @@ def main():
                 "imu_cal":  1 if imu.calibrating else 0,
                 "glitch":   rpm_counter.glitches,  # verworfene Stoerflanken (kumulativ)
             }
-            if battery.active:
+            # Nur mit plausiblem Akku: ein offener ADC-Pin (kein Teiler
+            # verdrahtet) liefert sonst Fehlalarme "Akku kritisch".
+            if battery.present:
                 packet["batt_warn"] = battery.warn          # 0|1|2
                 packet["vbat"]      = round(battery.vbat, 2) # Pack-V
                 packet["soc"]       = battery.soc            # 0..100
@@ -407,6 +432,27 @@ def main():
             if mt is not None:
                 packet["mtemp"] = mt                          # MPU-Temp degC
             tx_ok = link.send(packet)
+
+            # OTA: Version einmal nach dem ersten bestaetigten Paket melden,
+            # Probelauf bestaetigen oder bei Funkstille zurueckrollen lassen.
+            # Fehler hier duerfen die Hauptschleife nie beenden.
+            if rx is not None:
+                verdict = None
+                try:
+                    if tx_ok and not info_sent:
+                        info_sent = True
+                        link.send_json(rx.info())
+                except Exception as e:     # noqa: BLE001
+                    log("ota", "Info fehler:", e)
+                try:
+                    verdict = guard.tick(utime.ticks_ms(), tx_ok)
+                    if verdict == "confirmed":
+                        link.send_json(rx.info())
+                except Exception as e:     # noqa: BLE001
+                    log("ota", "Probe fehler:", e)
+                if verdict == "reset":
+                    log("ota", "Probe ohne Funk -- Neustart fuer Rueckfall")
+                    reset()
 
             # LED
             led.update(tx_ok, gps.fix)

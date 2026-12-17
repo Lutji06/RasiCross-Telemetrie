@@ -1,14 +1,14 @@
 /* ============================================================
    TRACK LIST
    ============================================================ */
-.track-list{display:grid;gap:var(--sp-10)}
+.track-list{display:grid;gap:var(--sp-12)}
 .track-item{
-  padding:var(--sp-14) var(--sp-14);
+  padding:var(--sp-16) var(--sp-16);
   background:var(--soft);
   border:1px solid var(--bor);
   border-radius:var(--r-md);
-  display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-10);
-  transition:var(--t);
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-12);
+  transition:var(--t-props);
 }
 .track-item:hover{
   border-color:var(--bor2);
@@ -23,6 +23,6 @@
 .track-item-info span{
   display:block;font-family:var(--mono);
   font-size:var(--fs-10);color:var(--mut);
-  margin-top:3px;font-weight:500;
+  margin-top:4px;font-weight:500;
 }
 

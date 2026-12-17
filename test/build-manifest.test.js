@@ -24,3 +24,13 @@ test('index.html laedt genau ein Modul-Script und keine klassischen Scripts', ()
   const classicTags = (html.match(/<script\s+src="[^"]+"/g) || []);
   assert.deepStrictEqual(classicTags, []);
 });
+
+test('build.extraResources liefert esp-fw und alle Builds bauen es zuerst', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const hit = pkg.build.extraResources.find(r => r.from === 'build/esp-fw/');
+  assert.ok(hit, 'extraResources ohne build/esp-fw/');
+  assert.strictEqual(hit.to, 'esp-fw/');
+  for (const k of ['build', 'build:win', 'build:mac', 'build-portable']) {
+    assert.ok(pkg.scripts[k].startsWith('npm run build:fw && '), 'build:fw fehlt in ' + k);
+  }
+});

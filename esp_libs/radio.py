@@ -1,6 +1,6 @@
 # ============================================================
 #  RasiCross — radio.py  (ESP-NOW Link, Phase 45)
-#  Herausgeloest aus sender.py — NUR bewegt, nicht geaendert.
+#  Herausgeloest aus sender.py (Phase 45).
 #  Funk-Protokoll unveraendert: Binaer-Frame via frame.py,
 #  JSON-Steuerpakete, 250-B-Budget.
 # ============================================================
@@ -18,6 +18,32 @@ except ImportError:
     _HAS_FRAME = False
 
 from config_store import Config, log
+
+# NVS: die gelernte Bridge ueberlebt den Neustart (Kart sendet sofort los,
+# statt auf das naechste Hello zu warten).
+try:
+    import esp32
+    _HAS_NVS = True
+except ImportError:
+    _HAS_NVS = False
+
+
+def hello_action(host, cur, home, ack_age_ms, grace_ms):
+    """Was tun mit einem bridge_hello von `host`? -> "adopt" | "keep".
+    cur = aktuelle Bridge, home = gemerkte Heimat-Bridge, ack_age_ms = Zeit
+    seit dem letzten von der aktuellen Bridge bestaetigten Paket.
+      - noch keine Bridge            -> uebernehmen
+      - Hello der Heimat             -> immer zurueckwechseln
+      - Hello einer fremden Bridge   -> nur wenn die aktuelle schweigt
+    Reine Funktion (unter CPython getestet)."""
+    if not host or host == cur:
+        return "keep"
+    if not cur:
+        return "adopt"
+    if home and host == home:
+        return "adopt"
+    return "adopt" if ack_age_ms >= grace_ms else "keep"
+
 
 class ESPNowLink:
     """Wickelt ESP-NOW Senden und Empfangen ab.
@@ -76,7 +102,18 @@ class ESPNowLink:
         except Exception:
             pass
 
+        # Heimat-Bridge: fest eingetragene MAC (Config) vor der gelernten (NVS).
+        self._nvs = None
+        if _HAS_NVS:
+            try:
+                self._nvs = esp32.NVS("rasicross")
+            except Exception:
+                self._nvs = None
+        self._home = bridge_mac or self._load_home()
+        bridge_mac = self._home
         self._bridge_mac = bridge_mac
+        self._last_ack_ms = utime.ticks_ms()   # letztes bestaetigtes Paket
+        self._away_since = None                # seit wann an fremder Bridge
         self._mac_str = ubinascii.hexlify(self._sta.config("mac"), ":").decode()
 
         # Bridge als Peer registrieren — falls schon bekannt
@@ -96,6 +133,43 @@ class ESPNowLink:
     def mac(self):
         return self._mac_str
 
+    def _load_home(self):
+        if not self._nvs:
+            return b""
+        try:
+            buf = bytearray(6)
+            if self._nvs.get_blob("bridge_mac", buf) == 6:
+                return bytes(buf)
+        except Exception:
+            pass
+        return b""
+
+    def _save_home(self, mac):
+        self._home = mac
+        if not self._nvs:
+            return
+        try:
+            self._nvs.set_blob("bridge_mac", mac)
+            self._nvs.commit()
+            log("config", "Heimat-Bridge gespeichert:",
+                ubinascii.hexlify(mac, ":").decode())
+        except Exception as e:
+            log("config", "NVS save fehler:", e)
+
+    def _on_ack(self):
+        """Die aktuelle Bridge hat ein Paket bestaetigt."""
+        now = utime.ticks_ms()
+        self._last_ack_ms = now
+        if self._bridge_mac == self._home:
+            self._away_since = None
+        elif self._away_since is None:
+            self._away_since = now
+        elif utime.ticks_diff(now, self._away_since) >= Config.BRIDGE_REHOME_MS:
+            # Lange nur noch an der neuen Bridge, die alte meldet sich nicht
+            # mehr -> Bridge wurde getauscht.
+            self._save_home(self._bridge_mac)
+            self._away_since = None
+
     def send(self, data):
         """Schickt data als JSON an die Bridge. Mit Retry."""
         if not self._bridge_mac:
@@ -114,6 +188,7 @@ class ESPNowLink:
                 ok = self._esp.send(self._bridge_mac, payload, True)
                 if ok:
                     self.tx_fail_run = 0
+                    self._on_ack()
                     return True
             except Exception as e:
                 if attempt == 0:
@@ -147,16 +222,30 @@ class ESPNowLink:
             return None
         if not isinstance(data, dict):
             return None      # Nicht-Objekt-JSON (Zahl/Liste/String) -> ignorieren
-        # Wenn die Bridge sich meldet und wir noch keine MAC kannten -> lernen
         kind = data.get("type", "unknown")
+        host = bytes(host) if host else b""
+        # Steuerpakete (config, imu_calibrate, config_get, ...) nur von der
+        # eigenen Bridge. ESP-NOW ist unverschluesselt: sonst koennte jedes
+        # ESP32 in Funkreichweite das Kart umkonfigurieren (dauerhaft im NVS)
+        # oder mitten in der Fahrt eine IMU-Kalibrierung ausloesen.
+        if kind != "bridge_hello" and (not self._bridge_mac or host != self._bridge_mac):
+            log("recv", "Paket von fremdem Absender verworfen:", kind)
+            return None
         log("recv", "Paket:", kind)
+        # Wenn die Bridge sich meldet und wir noch keine MAC kannten -> lernen
         if kind == "bridge_hello" and host:
-            if not self._bridge_mac or self._bridge_mac != host:
+            age = utime.ticks_diff(utime.ticks_ms(), self._last_ack_ms)
+            if hello_action(host, self._bridge_mac, self._home, age,
+                            Config.BRIDGE_GRACE_MS) == "adopt":
                 self._bridge_mac = host
+                self._away_since = None
+                self.tx_fail_run = 0
                 try:
                     self._esp.add_peer(host)
-                    log("config", "Bridge-MAC gelernt:",
-                        ubinascii.hexlify(host, ":").decode())
                 except Exception:
-                    pass
+                    pass                   # Peer war schon registriert
+                log("config", "Bridge-MAC gelernt:",
+                    ubinascii.hexlify(host, ":").decode())
+                if not self._home:
+                    self._save_home(host)  # erste Bridge = Heimat
         return (kind, data)

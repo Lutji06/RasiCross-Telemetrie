@@ -3,14 +3,15 @@
 //  ESM (Phase 42): explizite Imports statt gemeinsamem Global-Scope.
 //  Nur Deklarationen auf Top-Level.
 // ============================================================
-import { crossingDirectionOk, fmtMs, gpsDist, headingFromPoints,
-         lineEndpointsFromGate, segmentsCross } from './geo.js';
+import { crossingDirectionOk, crossingTimeMs, fmtMs, gpsDist, headingFromPoints,
+         lineEndpointsFromGate, segmentCrossFraction } from './geo.js';
 import { state, $, dpr, uid, esc, setText, rcAlert, rcConfirm, rcToast,
          rcAudio, formatBytes, saveData, saveDataDebounced, activeKart } from './rasicross.js';
 import { activeRace, renderTrackOptions } from './races.js';
 import RasiLapEngine from './lap-engine.js';
 import { theoreticalBestMs } from './laps-drivers.js';
 import { drawTrack } from './map-draw.js';
+import RasiTileRenderer from './tile-renderer.js';
 
 // ============================================================
 // 10. TRACK SCAN
@@ -222,14 +223,9 @@ async function deleteSavedTrack(id) {
 const TILE_Z_MIN = 16, TILE_Z_MAX = 18;
 
 function _activeTileTemplate() {
-  const t = (state.settings && state.settings.tiles && state.settings.tiles.urlTemplate) || '';
-  if (t && t.indexOf('{z}') >= 0 && t.indexOf('{x}') >= 0 && t.indexOf('{y}') >= 0) return t;
-  return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  return RasiTileRenderer.resolveTemplate(state.settings && state.settings.tiles);
 }
-function _activeTileHost() {
-  try { return new URL(_activeTileTemplate()).host || 'unknown'; }
-  catch (_) { return 'unknown'; }
-}
+function _activeTileHost() { return RasiTileRenderer.hostOf(_activeTileTemplate()); }
 
 async function refreshTrackTileStatus(trackId) {
   const slot = document.getElementById('trackTileStatus_' + trackId);
@@ -283,7 +279,11 @@ async function startTrackTileCache(trackId) {
       urlTemplate: _activeTileTemplate(),
       zMin: TILE_Z_MIN, zMax: TILE_Z_MAX,
     });
-    if (r.errors > 0) {
+    if (r.refused) {
+      rcAlert(`Für diese Strecke wären ${r.total} Kacheln nötig — erlaubt sind höchstens ${r.limit}. ` +
+        'Der OpenStreetMap-Server untersagt das Vorladen großer Gebiete. ' +
+        'Die Karte lädt die sichtbaren Kacheln weiterhin beim Anzeigen.', 'Karte');
+    } else if (r.errors > 0) {
       rcToast(`Tiles geladen: ${r.done}/${r.total} (${r.errors} Fehler)`);
     } else if (r.cancelled) {
       rcToast(`Abgebrochen: ${r.done}/${r.total} Tiles`);
@@ -296,6 +296,7 @@ async function startTrackTileCache(trackId) {
     _tileCacheRun = null;
     if (btn) { btn.disabled = false; btn.textContent = 'Tiles aktualisieren'; }
     await refreshTrackTileStatus(trackId);
+    RasiTileRenderer.retryFailed();   // frisch gecachte Kacheln sofort zeigen
     try { drawTrack(); } catch (e) {}
   }
 }
@@ -311,14 +312,14 @@ function renderSavedTracks() {
     <div class="track-item">
       <div class="track-item-info">
         <b>${esc(t.name)}</b>
-        <span>${t.points.length} Punkte · ${Math.round((t.totalDistance || 0))}m · ${new Date(t.createdAt).toLocaleDateString('de-DE')}</span>
+        <span>${(t.points || []).length} Punkte · ${Math.round((t.totalDistance || 0))}m · ${new Date(t.createdAt).toLocaleDateString('de-DE')}</span>
       </div>
-      <button class="btn primary" data-action="loadSavedTrack" data-id="${t.id}">Laden</button>
-      <button class="btn ghost" data-action="openTrackEditor" data-id="${t.id}">✎</button>
-      <button class="btn danger" data-action="deleteSavedTrack" data-id="${t.id}">✕</button>
+      <button class="btn primary" data-action="loadSavedTrack" data-id="${esc(t.id)}">Laden</button>
+      <button class="btn ghost" data-action="openTrackEditor" data-id="${esc(t.id)}" aria-label="Strecke bearbeiten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
+      <button class="btn danger" data-action="deleteSavedTrack" data-id="${esc(t.id)}" aria-label="Strecke löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       <div class="track-item-tile-row" style="flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px">
-        <span id="trackTileStatus_${t.id}" class="muted" style="font-size:11px">…</span>
-        <button id="trackTileBtn_${t.id}" class="btn ghost" style="font-size:11px;padding:4px 10px">Tiles aktualisieren</button>
+        <span id="trackTileStatus_${esc(t.id)}" class="muted" style="font-size:11px">…</span>
+        <button id="trackTileBtn_${esc(t.id)}" class="btn ghost" style="font-size:11px;padding:4px 10px">Tiles aktualisieren</button>
       </div>
     </div>
   `).join('');
@@ -708,23 +709,26 @@ function checkSectorCrossings(k, lat, lon) {
     if (!k.autoLap.prevLat) return;   // wait for prev
     const A = { lat: k.autoLap.prevLat, lon: k.autoLap.prevLon };
     const B = { lat, lon };
-    const now = Date.now();
+    const rxNow = k.pktAt || Date.now();   // Funkempfang laut Bridge
     const isAct = (k === activeKart());
     // Cooldown (avoid double trigger)
-    if (sl.sectorStart && (now - sl.sectorStart) < 2000) return;
+    if (sl.sectorStart && (rxNow - sl.sectorStart) < 2000) return;
     for (let i = 0; i < 2; i++) {
       if (sl.cur !== i) continue;
       const ep = lineEndpointsFromGate(bs[i]);
       if (!ep) continue;
-      if (segmentsCross(A, B, ep.p1, ep.p2) && crossingDirectionOk(A.lat, A.lon, lat, lon, bs[i].heading)) {
+      const frac = segmentCrossFraction(A, B, ep.p1, ep.p2);
+      if (frac != null && crossingDirectionOk(A.lat, A.lon, lat, lon, bs[i].heading)) {
+        // Phase 74: gleiche Interpolation wie an Start/Ziel, damit
+        // S1 + S2 + S3 weiter genau die Rundenzeit ergeben.
+        const now = crossingTimeMs(frac, rxNow, k.autoLap.prevAt, k.autoLap.prevSeenAt);
         const sectorMs = now - (sl.sectorStart || k.lapStart);
         sl.lapSectors[i] = sectorMs;
         sl.sectorStart = now;
         sl.cur = i + 1;
-        // Update per-kart best
+        // Update per-kart best (nur Sitzung -- sectorsBest wird nicht gespeichert)
         if (RasiLapEngine.sectorBestUpdate(k.sectorsBest, i, sectorMs)) {
           if (isAct) rcAudio.sectorBest();
-          saveDataDebounced();
         }
         if (isAct) updateSectorPanel();
         break;
@@ -761,16 +765,6 @@ function updateSectorPanel() {
   const tb = theoreticalBestMs();
   setText('theoBestTime', tb ? fmtMs(tb) : '--:--.---');
 }
-
-// Interface-Marker: von rasicross.js/serial-demo.js/races.js
-// genutzte Funktionen -- verhindert no-unused-vars, dokumentiert das API.
-void [startTrackScan, finishTrackScan, clearTrack, updateBounds, onGpsUpdate,
-      recomputeTrackBounds,
-      saveCurrentTrack, loadSavedTrack, deleteSavedTrack, refreshTrackTileStatus,
-      startTrackTileCache, renderSavedTracks, openTrackEditor, closeTrackEditor,
-      editorClickTarget, handleEditorClick, saveEditor, calcAutoSectors,
-      clearManualSectors, activateSectorClick, handleTrackCanvasClick,
-      checkSectorCrossings, updateSectorPanel];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von track.js
 export {

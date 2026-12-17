@@ -50,7 +50,7 @@ function _buildDialog(mac) {
   ov.className = 'overlay show';
   ov.innerHTML = '<div class="dialog">'
     + '<h3>Neues Kart: ' + _esc(meta.name) + '</h3>'
-    + '<p>Womit ist dieses Kart ausgestattet? Die Auswahl ist später im ⚙-Einstellungsfenster des Karts änderbar.</p>'
+    + '<p>Womit ist dieses Kart ausgestattet? Die Auswahl ist später im Einstellungsfenster des Karts änderbar.</p>'
     + '<div class="toggle-row"><span class="label-text">RPM-Sensor</span><label class="toggle"><input type="checkbox" id="equipDlgRpm" checked><span class="toggle-knob"></span></label></div>'
     + '<div class="dialog-btns"><button class="btn primary" id="equipDlgSave">Übernehmen</button></div>'
     + '</div>';

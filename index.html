@@ -2,12 +2,11 @@
 <html lang="de" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RasiCross · Telemetrie — by Jim Lutgen</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="apple-touch-icon" href="assets/icon.svg">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
 
@@ -149,15 +148,19 @@
       <div class="pw-clockbox-value" id="countdown">--:--</div>
     </div>
   <div class="pw-livebar">
-    <button class="btn good" id="startRaceBtn" disabled>
+    <button class="btn primary" id="startRaceBtn" disabled>
       <svg viewBox="0 0 24 24"><path d="M5 3l14 9-14 9z"/></svg>
       Start
     </button>
-    <button class="btn blue" id="changeDriverBtn" disabled>
+    <button class="btn" id="changeDriverBtn" disabled>
       <svg viewBox="0 0 24 24"><path d="M16 3l4 4-4 4M20 7H8M8 21l-4-4 4-4M4 17h12"/></svg>
       Wechsel
     </button>
     <button class="btn danger" id="endRaceBtn" disabled>Ende</button>
+    <div class="pw-livebar-hint" id="raceCtlHint" hidden>
+      <span id="raceCtlHintText">Kein Rennen aktiv</span>
+      <button type="button" id="raceCtlHintBtn">Zu den Rennen</button>
+    </div>
   </div>
   </div><!-- /pw-liverow -->
 
@@ -173,15 +176,12 @@
       <div class="pw-module pw-map-mod">
         <div class="pw-mod-head">
           <div class="pw-mod-title">Streckenkarte</div>
+          <div class="pw-mod-meta" title="Aufgezeichnete Streckenpunkte und empfangene Pakete"><span id="trackPoints">0</span> Punkte · <span id="packetsText">0</span> Pakete</div>
           <button class="heat-btn" id="heatmapBtn">Heatmap</button>
         </div>
         <div class="map">
           <canvas id="trackCanvas"></canvas>
           <button id="liveTileToggle" class="map-toggle" title="Karten-Hintergrund umschalten" aria-label="Karten-Hintergrund umschalten"><svg viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></button>
-        </div>
-        <div class="row" style="margin-top:14px;gap:10px">
-          <div class="stat"><div class="t">Punkte</div><div class="n" id="trackPoints">0</div></div>
-          <div class="stat"><div class="t">Pakete</div><div class="n" id="packetsText">0</div></div>
         </div>
       </div>
 
@@ -259,7 +259,7 @@
         <canvas id="gMeterCanvas"></canvas>
         <canvas id="gMeter3dCanvas" class="hidden"></canvas>
         <div class="roll-ind" id="rollInd" title="Rollwinkel (Umkipp-Warnung ab Schwelle)">
-          <div class="roll-val"><span class="roll-cap">ROLL</span> <b id="rollVal">0°</b> <span id="rollOver" class="roll-over hidden">⚠ UMGEKIPPT</span></div>
+          <div class="roll-val"><span class="roll-cap">Roll</span> <b id="rollVal">0°</b> <span id="rollOver" class="roll-over hidden">Umgekippt</span></div>
         </div>
         <div class="g-readout">
           <span>Gx <b id="gxText">0.0</b></span>
@@ -283,13 +283,10 @@
 
   <!-- Hero -->
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>LIVE-DETAIL</span>
+          <span>Live-Detail</span>
           <!-- Phase 66: welches Kart der Tab gerade zeigt (kart-bar.js) -->
           <span class="pw-eyebrow-kart" id="detailKartName"></span>
         </div>
@@ -328,7 +325,6 @@
     <div class="kpi accent">
       <div class="kpi-head">
         <span class="kpi-l">Speed</span>
-        <span class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0M12 12l5-3"/></svg></span>
       </div>
       <div class="kpi-v" id="kSpeed">0<small>km/h</small></div>
       <div class="kpi-sub">Max <b id="kSpeedMax">0</b> · Quelle <b id="spdSrcTag">GPS</b></div>
@@ -336,7 +332,6 @@
     <div class="kpi">
       <div class="kpi-head">
         <span class="kpi-l">RPM</span>
-        <span class="kpi-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg></span>
       </div>
       <div class="kpi-v" id="kRpm">0</div>
       <div class="kpi-sub">Max <b id="kRpmMax">0</b></div>
@@ -344,7 +339,6 @@
     <div class="kpi">
       <div class="kpi-head">
         <span class="kpi-l">G-Kraft</span>
-        <span class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></span>
       </div>
       <div class="kpi-v" id="kG">0.0<small>G</small></div>
       <div class="kpi-sub">Max <b id="kGMax">0.0</b> · Gier <b id="kYaw">0</b>°/s</div>
@@ -354,7 +348,6 @@
     <div class="kpi">
       <div class="kpi-head">
         <span class="kpi-l">Aktuelle Runde</span>
-        <span class="kpi-icon"><svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/></svg></span>
       </div>
       <div class="kpi-v" id="kLap" style="font-size:clamp(30px,3.6vw,40px)">--:--.---</div>
       <div class="kpi-sub">Best <b id="kLapBest">--:--.---</b></div>
@@ -417,7 +410,6 @@
       <div class="pw-diag-grid">
         <div class="pw-diag-row"><span class="pw-diag-label">GPS Lat</span>      <span class="pw-diag-val" id="diagGpsLat">--</span></div>
         <div class="pw-diag-row"><span class="pw-diag-label">GPS Lon</span>      <span class="pw-diag-val" id="diagGpsLon">--</span></div>
-        <div class="pw-diag-row"><span class="pw-diag-label">GPS Sat</span>      <span class="pw-diag-val" id="diagGpsSat">--</span></div>
         <div class="pw-diag-row"><span class="pw-diag-label">GPS Health</span>   <span class="pw-diag-val" id="diagGpsHealth">--</span></div>
         <div class="pw-diag-row"><span class="pw-diag-label">Pakete</span>       <span class="pw-diag-val" id="diagPackets">0</span></div>
         <div class="pw-diag-row"><span class="pw-diag-label">Lost</span>         <span class="pw-diag-val" id="diagLost">0</span></div>
@@ -447,13 +439,10 @@
 
   <!-- HERO HEADER -->
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>STRECKEN-MANAGEMENT</span>
+          <span>Strecken-Management</span>
         </div>
         <h1 class="pw-hero-title">Strecke<span class="pw-hero-accent">.</span></h1>
         <p class="pw-hero-sub">GPS-Aufnahme · Sektoren · Bibliothek</p>
@@ -522,9 +511,7 @@
     <!-- MAP HERO -->
     <div class="pw-map-card">
       <div class="pw-map-frame">
-        <span class="pw-corner tl"></span><span class="pw-corner tr"></span>
-        <span class="pw-corner bl"></span><span class="pw-corner br"></span>
-        <span class="pw-map-tag">SCAN ARENA</span>
+        <span class="pw-map-tag">Scan-Arena</span>
         <span class="pw-map-coord" id="scanCoordText">--°N · --°E</span>
         <canvas id="scanCanvas"></canvas>
         <div class="pw-map-empty" id="trackEmptyState">
@@ -628,7 +615,6 @@
   <div class="pw-library">
     <div class="pw-lib-head">
       <div class="pw-lib-title">
-        <span class="pw-lib-bar"></span>
         <span>Bibliothek</span>
         <span class="pw-lib-count"><span id="savedTrackCount">0</span> · Strecken</span>
       </div>
@@ -652,13 +638,10 @@
 <section class="tab" id="tab-races">
 
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>RENNVERWALTUNG</span>
+          <span>Rennverwaltung</span>
         </div>
         <h1 class="pw-hero-title">Rennen<span class="pw-hero-accent">.</span></h1>
         <p class="pw-hero-sub">Anlegen · verwalten · auswählen</p>
@@ -685,7 +668,6 @@
   <div class="pw-library">
     <div class="pw-lib-head pw-lib-head-row">
       <div class="pw-lib-title">
-        <span class="pw-lib-bar"></span>
         <span>Bibliothek</span>
       </div>
       <button class="pw-btn primary" id="openNewRaceBtn">
@@ -706,13 +688,10 @@
 <section class="tab" id="tab-drivers">
 
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>FAHRER &amp; STATISTIK</span>
+          <span>Fahrer &amp; Statistik</span>
         </div>
         <h1 class="pw-hero-title">Fahrer<span class="pw-hero-accent">.</span></h1>
         <p class="pw-hero-sub">Gefahrene Strecke aller Rennen</p>
@@ -756,7 +735,6 @@
   <div class="pw-library">
     <div class="pw-lib-head pw-lib-head-row">
       <div class="pw-lib-title">
-        <span class="pw-lib-bar"></span>
         <span>Bibliothek</span>
         <span class="pw-lib-count"><span id="driverCount">0</span> · Fahrer</span>
       </div>
@@ -778,7 +756,6 @@
   <div class="pw-library">
     <div class="pw-lib-head pw-lib-head-row">
       <div class="pw-lib-title">
-        <span class="pw-lib-bar"></span>
         <span>Karts</span>
         <span class="pw-lib-count"><span id="kartCount">0</span> · Karts</span>
       </div>
@@ -797,13 +774,10 @@
   <!-- HERO: Verbindungszentrale (Phase 56) -- Portstatus links,
        Aggregat-Werte + Demo-Chip + Verbinden-Aktion rechts -->
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>VERBINDUNG &amp; DIAGNOSE</span>
+          <span>Verbindung &amp; Diagnose</span>
         </div>
         <div class="conn-port-line idle" id="connPortLine">Nicht verbunden</div>
         <div class="conn-hero-actions">
@@ -854,6 +828,14 @@
     <div class="mono-box" style="margin-top:14px">
       Bridge: <b id="connBridgeMac">--</b>
     </div>
+    <div class="ota-row" id="bridgeOtaRow">
+      <span class="label-text">Bridge-Software</span>
+      <span id="bridgeOtaState" class="ota-state"></span>
+      <progress id="bridgeOtaProg" class="ota-prog" max="1" value="0" hidden></progress>
+      <button class="btn ghost" id="bridgeOtaBtn">Aktualisieren</button>
+      <button class="btn ghost" id="bridgeOtaCancel" hidden>Abbrechen</button>
+      <span id="bridgeOtaHint" class="ota-hint"></span>
+    </div>
     <canvas id="rssiSpark" width="320" height="36" style="width:100%;height:36px;margin-top:10px;display:block" title="RSSI-Verlauf (letzte 3 Minuten, USB/Bridge-Strecke)"></canvas>
     <div class="packet-log" id="packetLog" style="margin-top:10px">
       <div><b>--:--:--</b><span>Warte auf Daten…</span></div>
@@ -871,13 +853,10 @@
 
   <!-- HERO: kompakte Leiste wie auf den anderen Tabs -->
   <div class="pw-hero">
-    <div class="pw-hero-bg"></div>
-    <div class="pw-hero-grid"></div>
     <div class="pw-hero-content">
       <div class="pw-hero-left">
         <div class="pw-eyebrow">
-          <span class="pw-eyebrow-dot"></span>
-          <span>KONFIGURATION</span>
+          <span>Konfiguration</span>
         </div>
       </div>
     </div>
@@ -901,7 +880,7 @@
       <section class="settings-group active" data-sgroup="dashboard">
         <header class="settings-group-head">
           <div><h2 class="settings-group-title">Dashboard</h2><p class="settings-group-sub">Anzeige-Limits &amp; Skalen</p></div>
-          <span class="settings-saved" data-savemark>Automatisch gespeichert ✓</span>
+          <span class="settings-saved" data-savemark>Automatisch gespeichert</span>
         </header>
         <div class="settings-row">
           <div class="settings-row-label"><span class="settings-row-name">Max Speed</span><span class="settings-row-desc">Obergrenze der Tacho-Skala (km/h)</span></div>
@@ -930,7 +909,7 @@
       <section class="settings-group" data-sgroup="fahrdynamik">
         <header class="settings-group-head">
           <div><h2 class="settings-group-title">Fahrdynamik</h2><p class="settings-group-sub">Drift &amp; Umkippen</p></div>
-          <span class="settings-saved" data-savemark>Automatisch gespeichert ✓</span>
+          <span class="settings-saved" data-savemark>Automatisch gespeichert</span>
         </header>
         <div class="settings-row">
           <div class="settings-row-label"><span class="settings-row-name">Drift-Empfindlichkeit</span><span class="settings-row-desc">Toleranz des Drift-Index (kleiner = empfindlicher)</span></div>
@@ -975,7 +954,7 @@
       <section class="settings-group" data-sgroup="map">
         <header class="settings-group-head">
           <div><h2 class="settings-group-title">Karten-Hintergrund</h2><p class="settings-group-sub">OSM-Tiles</p></div>
-          <span class="settings-saved" data-savemark>Automatisch gespeichert ✓</span>
+          <span class="settings-saved" data-savemark>Automatisch gespeichert</span>
         </header>
         <div class="toggle-row"><span class="label-text">OSM-Hintergrund anzeigen</span><label class="toggle"><input type="checkbox" id="setTilesEnabled" checked data-autosave><span class="toggle-knob"></span></label></div>
         <div class="field" style="margin-top:10px">
@@ -1009,7 +988,7 @@
       <section class="settings-group" data-sgroup="data">
         <header class="settings-group-head">
           <div><h2 class="settings-group-title">Daten &amp; Backup</h2><p class="settings-group-sub">Sichern &amp; Zurücksetzen</p></div>
-          <span class="settings-saved" data-savemark>Automatisch gespeichert ✓</span>
+          <span class="settings-saved" data-savemark>Automatisch gespeichert</span>
         </header>
         <p class="settings-block-note">Alle Einstellungen, Fahrer, Strecken und Rennen werden im Browser gespeichert.</p>
         <div class="fieldset" style="margin-top:12px">
@@ -1095,7 +1074,7 @@
     <canvas id="editorCanvas"></canvas>
     <div style="margin-top:14px">
       <div class="editor-row" style="border-color:var(--green)">
-        <div class="editor-row-label" style="color:var(--green)">START / ZIEL</div>
+        <div class="editor-row-label" style="color:var(--green)">Start / Ziel</div>
         <div class="editor-row-inputs">
           <button class="btn ghost" id="edPickStart">Auf Karte klicken</button>
           <input id="edStartLat" placeholder="Lat" class="mono-input">
@@ -1104,7 +1083,7 @@
         </div>
       </div>
       <div class="editor-row" style="border-color:var(--blue)">
-        <div class="editor-row-label" style="color:var(--blue)">S2 GRENZE</div>
+        <div class="editor-row-label" style="color:var(--blue)">S2-Grenze</div>
         <div class="editor-row-inputs">
           <button class="btn ghost" id="edPickS2">Auf Karte klicken</button>
           <input id="edS2Lat" placeholder="Lat" class="mono-input">
@@ -1113,7 +1092,7 @@
         </div>
       </div>
       <div class="editor-row" style="border-color:var(--orange)">
-        <div class="editor-row-label" style="color:var(--orange)">S3 GRENZE</div>
+        <div class="editor-row-label" style="color:var(--orange)">S3-Grenze</div>
         <div class="editor-row-inputs">
           <button class="btn ghost" id="edPickS3">Auf Karte klicken</button>
           <input id="edS3Lat" placeholder="Lat" class="mono-input">

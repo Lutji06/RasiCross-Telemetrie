@@ -3,8 +3,8 @@
 //  ESM (Phase 42): explizite Imports statt gemeinsamem Global-Scope.
 //  Nur Deklarationen auf Top-Level.
 // ============================================================
-import { crossingDirectionOk, fmtClock, fmtDelta, fmtMs,
-         lineEndpointsFromGate, segmentsCross, traceDistanceM } from './geo.js';
+import { crossingDirectionOk, crossingTimeMs, fmtClock, fmtDelta, fmtMs,
+         lineEndpointsFromGate, segmentCrossFraction, traceDistanceM } from './geo.js';
 import { state, $, uid, esc, setText, rcAlert, rcConfirm, rcToast, rcAudio,
          saveData, saveDataDebounced, activeKart } from './rasicross.js';
 import { activeRace, endRace } from './races.js';
@@ -23,23 +23,28 @@ function checkLapCrossing(k, mac, lat, lon) {
     if (!k.autoLap.prevLat) return;
     const ep = lineEndpointsFromGate(state.startGate);
     if (!ep) return;
-    const now = Date.now();
+    // Zeit des Pakets (Funkempfang laut Bridge), nicht seiner Ankunft hier.
+    const now = k.pktAt || Date.now();
     // Cooldown: at least minLapSeconds (gegen k.lapStart dieses Karts)
     if (k.lapStart && (now - k.lapStart) < state.settings.minLapSeconds * 1000) return;
     const A = { lat: k.autoLap.prevLat, lon: k.autoLap.prevLon };
     const B = { lat, lon };
-    if (segmentsCross(A, B, ep.p1, ep.p2) && crossingDirectionOk(A.lat, A.lon, lat, lon, state.startGate.heading)) {
-      triggerLap(k, mac);
+    const frac = segmentCrossFraction(A, B, ep.p1, ep.p2);
+    if (frac != null && crossingDirectionOk(A.lat, A.lon, lat, lon, state.startGate.heading)) {
+      // Phase 74: Durchfahrt zwischen den beiden GPS-Punkten interpolieren,
+      // statt die Empfangszeit des Pakets NACH der Linie zu nehmen.
+      triggerLap(k, mac, crossingTimeMs(frac, now, k.autoLap.prevAt, k.autoLap.prevSeenAt));
     }
   } catch (e) { console.warn('checkLapCrossing:', e); }
 }
 // Phase 30: pro Kart. Erste Durchfahrt (k.lapStart==null) armiert nur; weitere
 // Durchfahrten committen eine Runde in den Teilnehmer-Slot dieses Karts.
-function triggerLap(k, mac) {
+// at = Zeitpunkt der Durchfahrt (interpoliert); fehlt er, zaehlt jetzt.
+function triggerLap(k, mac, at) {
   try {
     const r = activeRace();
     if (!r || r.status !== 'running') return;
-    const now = Date.now();
+    const now = (typeof at === 'number' && isFinite(at)) ? at : Date.now();
     const isAct = (k === activeKart());
     if (k.lapStart) {
       const minMs = state.settings.minLapSeconds * 1000;
@@ -56,7 +61,8 @@ function triggerLap(k, mac) {
         }
       }
       const res = RasiLapEngine.commitLap(part, {
-        now, lapStart: k.lapStart, driverId: part.currentDriverId, kartMac: mac,
+        now, lapStart: k.lapStart, minLapMs: minMs,
+        driverId: part.currentDriverId, kartMac: mac,
         maxSpeed: k.currentLapMax.speed, maxRpm: k.currentLapMax.rpm,
         distanceM: traceDistanceM(k.currentLapTrace),
         sectors: sl.lapSectors.slice(0, 3),
@@ -88,6 +94,12 @@ function triggerLap(k, mac) {
         endRace(true);
       }
       saveDataDebounced();
+      // endRace() hat die Uhren aller Karts genullt -- hier keine neue Runde
+      // mehr anfangen, sonst liefe die Rundenzeit des Siegers weiter.
+      if (r.status !== 'running') {
+        if (isAct) { updateSectorPanel(); renderLapTable(); }
+        return;
+      }
     }
     // Neue Runde dieses Karts starten.
     k.lapStart = now;
@@ -135,8 +147,8 @@ function renderLapTable() {
       <td>${fmtMs(l.timeMs)}</td>
       <td style="color:${delta == null ? 'var(--mut)' : delta < 0 ? 'var(--green)' : 'var(--red)'}">${delta == null ? '--' : fmtDelta(delta)}</td>
       <td>${esc(d?.name || '--')}</td>
-      <td>${l.maxSpeed.toFixed(1)}</td>
-      <td>${Math.round(l.maxRpm)}</td>
+      <td>${(l.maxSpeed || 0).toFixed(1)}</td>
+      <td>${Math.round(l.maxRpm || 0)}</td>
     </tr>`;
   }).join('');
   if (html === _lastLapTableHtml) return;
@@ -337,6 +349,8 @@ function renderTotalHero() {
   setText('totalMaxSpeed', t.allTimeMaxSpeed > 0 ? t.allTimeMaxSpeed.toFixed(1) + ' km/h' : '--');
   setText('totalBestLap', t.allTimeBestLap ? fmtMs(t.allTimeBestLap) : '--');
   setText('totalTracks', t.trackCount);
+  // Footer: dieselbe Zahl wie die Hero-Kachel (frueher aus deren Text geparst)
+  setText('footerKm', fmtKm(km));
 }
 
 function renderDrivers() {
@@ -358,7 +372,7 @@ function renderDrivers() {
           <div class="driver-stat-name">${esc(d.name)}</div>
           <div class="driver-stat-sub">${d.number ? '#' + esc(d.number) : 'ohne Nummer'} · ${s.raceCount} Rennen · ${s.lapCount} Runden</div>
         </div>
-        <button class="btn danger" data-action="deleteDriver" data-id="${d.id}" title="Fahrer löschen">✕</button>
+        <button class="btn danger" data-action="deleteDriver" data-id="${esc(d.id)}" title="Fahrer löschen" aria-label="Fahrer löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       ${hasData ? `
       <div class="driver-stat-grid">
@@ -369,7 +383,7 @@ function renderDrivers() {
         <div class="dstat"><span>Best Runde</span><b>${s.bestLapMs ? fmtMs(s.bestLapMs) : '--'}</b></div>
         <div class="dstat"><span>Max RPM</span><b>${Math.round(s.totalRpmMax).toLocaleString('de-DE')}</b></div>
       </div>` : `
-      <div class="driver-stat-empty">Noch keine Renndaten — fahre eine Runde mit ${esc(d.name)}!</div>
+      <div class="driver-stat-empty">Noch keine Renndaten — fahre eine Runde mit ${esc(d.name)}</div>
       `}
     </div>
   `;
@@ -383,7 +397,7 @@ function renderDriverOptions() {
     if (sel1) sel1.innerHTML = '<option value="">Bitte zuerst Fahrer anlegen</option>';
     return;
   }
-  const opts = state.drivers.map(d => `<option value="${d.id}">${esc(d.name)} ${d.number ? '#' + esc(d.number) : ''}</option>`).join('');
+  const opts = state.drivers.map(d => `<option value="${esc(d.id)}">${esc(d.name)} ${d.number ? '#' + esc(d.number) : ''}</option>`).join('');
   if (sel1) sel1.innerHTML = opts;
 }
 
@@ -394,12 +408,6 @@ function theoreticalBestMs() {
   const b = activeKart().sectorsBest || [];
   return (b[0] && b[1] && b[2]) ? b[0] + b[1] + b[2] : null;
 }
-
-// Interface-Marker: von rasicross.js/races.js/serial-demo.js
-// genutzte Funktionen -- verhindert no-unused-vars, dokumentiert das API.
-void [checkLapCrossing, triggerLap, renderLapTable, renderLiveLapList,
-      getDriverStats, getTotalStats, fmtKm, addDriver, deleteDriver,
-      renderTotalHero, renderDrivers, renderDriverOptions, theoreticalBestMs];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von laps-drivers.js
 export {

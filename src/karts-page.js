@@ -16,7 +16,8 @@ import RasiKartBar from './kart-bar.js';
 import { openKartSettings } from './kart-settings-window.js';
 import RasiKartStats from './kart-stats.js';
 
-function _liveHtml(k, now) {
+function _liveHtml(k, now, mac) {
+  if (mac && state.otaUpdatingMac === mac) return '<div class="kc-live"><span>wird aktualisiert</span></div>';
   const age = k.connection.lastPacketAt ? (now - k.connection.lastPacketAt) : 99999;
   const ageStr = age < 99999 ? (age / 1000).toFixed(1) + 's' : '--';
   const hzMap = state._kartHz || {};
@@ -35,7 +36,7 @@ function _engineHtml(mac) {
     + '<div class="dstat"><span>Motorlaufzeit</span><b>' + RasiEngine.hoursText(e.totalMs) + '</b></div>'
     + '<div class="dstat"><span>Seit Wartung</span><b>' + RasiEngine.hoursText(RasiEngine.sinceServiceMs(e.totalMs, e.lastServiceMs)) + '</b></div>'
     + '</div>'
-    + (due ? '<div class="kc-actions"><span class="kc-warn">🔧 Wartung fällig</span></div>' : '');
+    + (due ? '<div class="kc-actions"><span class="kc-warn">Wartung fällig</span></div>' : '');
 }
 
 function _calHtml(mac) {
@@ -68,8 +69,8 @@ function _cardHtml(mac, idx, now) {
   const demo = RasiKartRoster.isDemoMac(mac);
   const activeCls = (mac === state.activeKartMac && online) ? ' active' : '';
   const offCls = online ? '' : ' offline';
-  const badge = demo ? '<span class="kc-badge demo">DEMO</span>'
-    : (online ? '' : '<span class="kc-badge">OFFLINE</span>');
+  const badge = demo ? '<span class="kc-badge demo">Demo</span>'
+    : (online ? '' : '<span class="kc-badge">Offline</span>');
   const seen = (!online && m.lastSeenAt)
     ? '<div class="kc-live"><span>Zuletzt gesehen ' + new Date(m.lastSeenAt).toLocaleString('de-DE') + '</span></div>'
     : (!online ? '<div class="kc-live"><span>Noch nie verbunden</span></div>' : '');
@@ -78,9 +79,9 @@ function _cardHtml(mac, idx, now) {
     +   '<span class="kc-dot"></span>'
     +   '<div><span class="kc-name">' + esc(m.name) + '</span>' + badge
     +   '<div class="kc-mac">' + esc(mac) + '</div></div>'
-    +   '<button type="button" class="btn ghost" data-action="settings" data-mac="' + esc(mac) + '">⚙ Einstellungen</button>'
+    +   '<button type="button" class="btn ghost" data-action="settings" data-mac="' + esc(mac) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>Einstellungen</button>'
     + '</div>'
-    + (online ? _liveHtml(k, now) : seen)
+    + (online ? _liveHtml(k, now, mac) : seen)
     + _statsHtml(mac)
     + _engineHtml(mac) + _calHtml(mac)
     + '</div>';

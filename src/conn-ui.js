@@ -6,6 +6,7 @@
 // ============================================================
 import ConnHealth from './conn-health.js';
 import KartRegistry from './kart-registry.js';
+import { isKartUpdating, renderBridgeOta } from './ota-ui.js';
 import RasiKartBar from './kart-bar.js';
 import { state, $, css, esc, setText, logTime } from './rasicross.js';
 
@@ -122,6 +123,7 @@ function render() {
       const res = ConnHealth.classifyKart({
         now: now, lastPacketAt: k.connection.lastPacketAt, rssi: k.connection.rssi,
         hz: hz, gpsFix: k.gps.fix, gpsLastAt: k.gps.lastAt,
+        updating: isKartUpdating(mac),
       });
       return { mac: mac, k: k, hz: hz, res: res };
     });
@@ -153,6 +155,7 @@ function render() {
     // 4) Details-Werte (Struktur ist statisches Markup -- Selects bleiben stehen)
     const ak = state.karts.active();
     setText('connBridgeMac', (ak && ak.connection.bridgeMac) || '--');
+    renderBridgeOta();
     if (ak && ak.connection.rssi != null
         && (ak.connection.source === 'serial' || ak.connection.source === 'demo')) {
       _rssiHist.push(ak.connection.rssi);
@@ -171,7 +174,7 @@ function render() {
     if (grid) {
       if (results.length === 0) {
         grid.innerHTML = '<div class="conn-empty">'
-          + '<div class="ce-icon">📡</div>'
+          + '<div class="ce-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg></div>'
           + '<div class="ce-title">Warte auf Karts…</div>'
           + '<div class="ce-sub">Bridge per USB anschließen und <b>Verbinden</b> drücken —<br>oder ohne Hardware ausprobieren:</div>'
           + '<button class="conn-chip" id="emptyDemoBtn">▶ Demo starten</button>'
@@ -194,9 +197,4 @@ function render() {
   } catch (e) { console.warn('conn-ui render:', e); }
 }
 
-function openDetails() {
-  const d = $('connDetails');
-  if (d) d.classList.remove('hidden');
-}
-
-export default { render, pushPacketLog, openDetails };
+export default { render, pushPacketLog };

@@ -7,18 +7,16 @@ import { fmtMs, fmtClock } from './geo.js';
 import KartRegistry from './kart-registry.js';
 import RasiLapEngine from './lap-engine.js';
 import { state, $, css, uid, esc, setText, rcAlert, rcConfirm, rcToast,
-         saveData, saveDataDebounced, activeKart } from './rasicross.js';
+         saveData, saveDataDebounced, activeKart, kartMetaPeek } from './rasicross.js';
 import { drawChart } from './live-ui.js';
 import { loadSavedTrack, updateSectorPanel } from './track.js';
 
 // ============================================================
 // 16. RACES
 // ============================================================
+// Beim Start werden Karts Teilnehmer, deren letztes Paket juenger ist.
+const RACE_JOIN_MAX_AGE_MS = 10000;
 function activeRace() { return state.races.find(r => r.id === state.activeRaceId); }
-function currentStint(r) {
-  const p = r ? activePart(r) : null;
-  return p && p.stints && p.stints.length ? p.stints[p.stints.length - 1] : null;
-}
 function raceValidLaps(r) { return r ? RasiLapEngine.flatValidLaps(r) : []; }
 // Teilnehmer-Slot des aktuell aktiven Karts (legt bei Bedarf an).
 function activePart(r) {
@@ -99,14 +97,17 @@ function startRace() {
           RasiLapEngine.shiftKartClock(k, pausedMs);
         }
       } else {
-        // Nach App-Neustart sind die Live-Lap-Daten weg -> aktuelle
-        // Runde frisch beginnen (gefahrene Runden bleiben erhalten).
-        k.lapStart = now;
+        // Nach App-Neustart (oder Pause vor der ersten Linie) laeuft keine
+        // Runde. Phase 74: NICHT hier starten -- die Uhr begaenne irgendwo
+        // auf der Strecke, und die Teilrunde bis zur Linie zaehlte als volle
+        // Runde (ab minLapSeconds sogar als Bestzeit). Das Kart armiert wie
+        // beim Start an seiner naechsten Linien-Durchfahrt.
+        k.lapStart = null;
         k.currentLapMax = { speed: 0, rpm: 0 };
         k.currentLapTrace = [];
         k.heatmap.lapMaxSpeed = 0;
         k.sectorsLive.cur = 0;
-        k.sectorsLive.sectorStart = now;
+        k.sectorsLive.sectorStart = null;
         k.sectorsLive.lapSectors = [null, null, null];
         k.sectorsLive.lastLapSectors = null;
       }
@@ -124,7 +125,16 @@ function startRace() {
       r.participants = {};
       r.laps = [];
       r.speedTrace = [];
-      const _macs = state.karts.macs();
+      // Nur Karts, die gerade funken -- ein Kart, das vor einer halben
+      // Stunde zuletzt gesendet hat, stand sonst mit 0 Runden im
+      // Leaderboard. Wer spaeter kommt, wird als Nachzuegler aufgenommen
+      // (telemetry.js).
+      const _macs = state.karts.macs().filter(mac => {
+        const kk = state.karts.get(mac);
+        if (!kk) return false;
+        if (kk.connection.source === 'demo') return true;   // Demo legt ihre Karts vor dem ersten Paket an
+        return !!kk.connection.lastPacketAt && (now - kk.connection.lastPacketAt) < RACE_JOIN_MAX_AGE_MS;
+      });
       const _list = _macs.length ? _macs : [state.activeKartMac || KartRegistry.DEFAULT_MAC];
       _list.forEach(mac => {
         const p = RasiLapEngine.getOrCreatePart(r, mac, r.currentDriverId, null);
@@ -234,7 +244,7 @@ function openDriverChange() {
   const list = $('driverModalList');
   if (list) {
     list.innerHTML = RasiLapEngine.participantsOf(r).map(p => {
-      const meta = state.kartMeta && state.kartMeta[p.mac];
+      const meta = kartMetaPeek(p.mac);
       const color = (meta && meta.color) || '#3aa0e8';
       const name = (meta && meta.name) || 'Kart';
       return `<div class="dc-row">
@@ -327,7 +337,7 @@ async function deleteRace(id) {
 function drawRaceHistoryChart(raceId) {
   const r = state.races.find(x => x.id === raceId);
   if (!r) return;
-  const canvas = document.querySelector(`canvas[data-race-chart="${raceId}"]`);
+  const canvas = document.querySelector(`canvas[data-race-chart="${CSS.escape(String(raceId))}"]`);
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   // Phase 30: speed trace is per-participant; combine across karts for the
@@ -351,13 +361,13 @@ function drawRaceHistoryChart(raceId) {
 function kartBadge(r) {
   // Phase 30: ein Badge je Teilnehmer-Kart (Default-Bucket ohne Badge).
   const parts = RasiLapEngine.participantsOf(r)
-    .filter(p => p.mac && p.mac !== (window.KartRegistry && KartRegistry.DEFAULT_MAC));
+    .filter(p => p.mac && p.mac !== KartRegistry.DEFAULT_MAC);
   if (!parts.length) return '';
   return parts.map(p => {
-    const meta = state.kartMeta && state.kartMeta[p.mac];
+    const meta = kartMetaPeek(p.mac);
     const color = (meta && meta.color) || '#3aa0e8';
     const name = (meta && meta.name) || 'Kart';
-    return ` <span class="kart-badge" style="border-color:${esc(color)};color:${esc(color)}">${esc(name)}</span>`;
+    return ` <span class="kart-badge"><i style="background:${esc(color)}"></i>${esc(name)}</span>`;
   }).join('');
 }
 
@@ -387,10 +397,10 @@ function renderRaces() {
     const elapsedMs = raceElapsedMs(r);
     const startDriver = state.drivers.find(d => d.id === r.startDriverId);
     return `
-      <div class="race-card ${isSelected ? 'selected' : ''} ${isExpanded ? 'expanded' : ''}" data-action="selectRace" data-id="${r.id}">
+      <div class="race-card ${isSelected ? 'selected' : ''} ${isExpanded ? 'expanded' : ''}" data-action="selectRace" data-id="${esc(r.id)}">
         <div class="race-card-top">
           <h3>${esc(r.name)}${kartBadge(r)}</h3>
-          <span class="race-status ${r.status}">${({ created: 'Erstellt', running: 'Läuft', paused: 'Pausiert', finished: 'Beendet', finished_auto: 'Auto-End' }[r.status] || r.status)}</span>
+          <span class="race-status ${esc(r.status)}">${({ created: 'Erstellt', running: 'Läuft', paused: 'Pausiert', finished: 'Beendet', finished_auto: 'Auto-End' }[r.status] || r.status)}</span>
         </div>
         <div class="race-meta">
           <div>Format: <b>${r.lengthType === 'time' ? Math.round(r.durationMs/60000) + ' min' : r.lengthType === 'laps' ? r.targetLaps + ' Runden' : 'Frei'}</b></div>
@@ -399,12 +409,12 @@ function renderRaces() {
           <div>Erstellt: <b>${new Date(r.createdAt).toLocaleDateString('de-DE')}</b></div>
         </div>
         <div class="race-card-actions">
-          ${!isActive ? `<button class="btn primary" data-action="setActiveRace" data-id="${r.id}" ${anotherRunning ? 'disabled title="Anderes Rennen läuft noch"' : ''}>Aktivieren</button>` : ''}
+          ${!isActive ? `<button class="btn primary" data-action="setActiveRace" data-id="${esc(r.id)}" ${anotherRunning ? 'disabled title="Anderes Rennen läuft noch"' : ''}>Aktivieren</button>` : ''}
           ${(r.status === 'running' || r.status === 'paused') && isActive ? `<button class="btn danger" data-action="endRace">Beenden</button>` : ''}
-          <button class="btn ghost expand-btn" data-action="toggleRaceExpand" data-id="${r.id}">
-            ${isExpanded ? '▲ Weniger' : '▼ Details'}
+          <button class="btn ghost expand-btn" data-action="toggleRaceExpand" data-id="${esc(r.id)}">
+            ${isExpanded ? 'Weniger' : 'Details'}
           </button>
-          <button class="btn ghost" data-action="deleteRace" data-id="${r.id}" title="Rennen löschen">✕</button>
+          <button class="btn ghost" data-action="deleteRace" data-id="${esc(r.id)}" title="Rennen löschen" aria-label="Rennen löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
         ${isExpanded ? renderRaceDetails(r, validLaps, best, avgLap, totalSpeed, totalRpm, elapsedMs, startDriver) : ''}
       </div>
@@ -416,7 +426,7 @@ function renderRaceDetails(r, validLaps, best, avgLap, maxSpeed, maxRpm, elapsed
   // Phase 30: Stints aller Teilnehmer (mit Kart-Praefix bei >1 Kart).
   const _multi = RasiLapEngine.participantsOf(r).length > 1;
   const stintsHtml = RasiLapEngine.participantsOf(r).map(p => {
-    const meta = state.kartMeta && state.kartMeta[p.mac];
+    const meta = kartMetaPeek(p.mac);
     const kname = (meta && meta.name) || (p.mac === KartRegistry.DEFAULT_MAC ? '' : p.mac);
     return (p.stints || []).map((st, i) => {
       const d = state.drivers.find(x => x.id === st.driverId);
@@ -435,7 +445,7 @@ function renderRaceDetails(r, validLaps, best, avgLap, maxSpeed, maxRpm, elapsed
   const lapsHtml = RasiLapEngine.flatLaps(r).length
     ? _parts.map(p => {
         if (!p.laps.length) return '';
-        const meta = state.kartMeta && state.kartMeta[p.mac];
+        const meta = kartMetaPeek(p.mac);
         const color = (meta && meta.color) || '#3aa0e8';
         const kname = (meta && meta.name) || (p.mac === KartRegistry.DEFAULT_MAC ? 'Kart' : p.mac);
         const pv = RasiLapEngine.partValidLaps(p);
@@ -483,7 +493,7 @@ function renderRaceDetails(r, validLaps, best, avgLap, maxSpeed, maxRpm, elapsed
     <div class="race-detail-section">
       <h4>Speed-Verlauf</h4>
       <div style="position:relative;aspect-ratio:3;background:var(--soft);border:1px solid var(--bor);border-radius:var(--radius-md)">
-        <canvas data-race-chart="${r.id}" style="width:100%;height:100%;display:block"></canvas>
+        <canvas data-race-chart="${esc(r.id)}" style="width:100%;height:100%;display:block"></canvas>
       </div>
     </div>
   </div>`;
@@ -496,7 +506,7 @@ function renderTrackOptions() {
     return;
   }
   sel.innerHTML = '<option value="">Keine</option>' +
-    state.savedTracks.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+    state.savedTracks.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
 }
 
 function updateRaceControls() {
@@ -521,19 +531,29 @@ function updateRaceControls() {
   }
   if (changeBtn) changeBtn.disabled = !running;
   if (endBtn) endBtn.disabled = !(running || paused);
+  // Phase 73: Sind alle drei Knoepfe gesperrt, sagen warum -- und den Weg
+  // zur Rennen-Seite anbieten, statt den Nutzer raten zu lassen.
+  const hint = $('raceCtlHint');
+  if (hint) {
+    const done = r && (r.status === 'finished' || r.status === 'finished_auto');
+    const show = !r || done;
+    hint.hidden = !show;
+    if (show) {
+      setText('raceCtlHintText', done ? 'Rennen beendet' : 'Kein Rennen aktiv');
+      const b = $('raceCtlHintBtn');
+      if (b && !b.onclick) {
+        b.onclick = () => {
+          const nav = document.querySelector('.nav-item[data-tab="races"]');
+          if (nav) nav.click();
+        };
+      }
+    }
+  }
 }
-
-// Interface-Marker: von rasicross.js/serial-demo.js genutzte Funktionen --
-// verhindert no-unused-vars, dokumentiert das API.
-void [activeRace, currentStint, raceValidLaps, raceElapsedMs, lapClockNow, createRace,
-      startRace, endRace, confirmEndRace, pauseRace, toggleRaceRun, openDriverChange,
-      confirmDriverChange, closeDriverModal, selectRace, setActiveRace,
-      toggleRaceExpand, deleteRace, drawRaceHistoryChart, renderRaces,
-      renderRaceDetails, renderTrackOptions, updateRaceControls, activePart];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von races.js
 export {
-  activeRace, currentStint, raceValidLaps, raceElapsedMs, lapClockNow,
+  activeRace, raceValidLaps, raceElapsedMs, lapClockNow,
   createRace, startRace, endRace, confirmEndRace, pauseRace, toggleRaceRun,
   openDriverChange, confirmDriverChange, closeDriverModal,
   selectRace, setActiveRace, toggleRaceExpand, deleteRace,

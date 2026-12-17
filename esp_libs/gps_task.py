@@ -1,6 +1,6 @@
 # ============================================================
 #  RasiCross — gps_task.py  (NMEA-GPS via UART, Phase 45)
-#  Herausgeloest aus sender.py — NUR bewegt, nicht geaendert.
+#  Herausgeloest aus sender.py (Phase 45).
 # ============================================================
 
 import utime

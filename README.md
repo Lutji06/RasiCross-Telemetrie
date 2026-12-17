@@ -83,7 +83,7 @@ Die Oberfläche wird mit **Vite** gebaut. Eine einzelne, direkt im Browser aufru
 
 ## Hardware
 
-**Pro Knoten (Kart und Bridge):** ESP32-Devkit (z. B. ESP32-WROOM-32) mit MicroPython 1.21+, USB-Kabel.
+**Pro Knoten (Kart und Bridge):** ESP32-Devkit (z. B. ESP32-WROOM-32) mit MicroPython **1.28**, USB-Kabel.
 
 **Zusätzlich am Kart:** Hall-Sensor (z. B. A3144) am Schwungrad (optional — Karts ohne Drehzahlsensor werden unterstützt), MPU-9250 (Beschleunigung + Gyro; ein MPU-6050 funktioniert genauso, nur die Temperaturkennlinie unterscheidet sich), GPS-Modul NEO-M8N. Die Firmware stellt es beim Start per UBX auf 5 Hz; andere NMEA-Module laufen mit ihrer Standardrate.
 
@@ -94,7 +94,7 @@ Pinbelegung (Standard, im `Config`-Block änderbar):
 | Funktion | GPIO | Bemerkung |
 | --- | --- | --- |
 | Hall-Sensor | 4 | Input mit internem Pull-Up, Falling-IRQ |
-| GPS UART2 RX/TX | 16 / 17 | 9600 Baud, gekreuzt anschließen |
+| GPS UART2 RX/TX | 17 / 16 | 9600 Baud, gekreuzt anschließen (GPS-TX → GPIO 17) |
 | I²C SDA / SCL | 21 / 22 | MPU-9250 |
 | Status-LED | 2 | onboard (Kart und Bridge) |
 
@@ -118,49 +118,31 @@ esptool.py --chip esp32 --port COM3 erase_flash
 esptool.py --chip esp32 --port COM3 --baud 460800 write_flash -z 0x1000 esp32-XXXX.bin
 ```
 
-Firmware: [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/) — **Version 1.21 oder neuer**, `espnow` und die RSSI-Auswertung gibt es erst ab dann.
+Firmware: [micropython.org/download/ESP32_GENERIC](https://micropython.org/download/ESP32_GENERIC/) — **genau Version 1.28**. Die vorkompilierten Update-Pakete (`.mpy`) laufen nur auf der MicroPython-Version, für die sie gebaut sind; `scripts/esp_install.py` prüft die Version vor der Installation und bricht sonst ab.
 
-### 2. Programm vorkompilieren — Pflicht
+### 2. Programm bauen und einmalig installieren — Pflicht
 
 > [!CAUTION]
 > **`sender.py` und `bridge.py` dürfen NICHT als `.py` nach `main.py` kopiert werden.**
 >
 > MicroPython übersetzt `main.py` beim Booten auf dem Chip. Bei Dateien dieser Größe wächst der Python-Heap dabei genau in die DRAM-Region, aus der der WiFi-Treiber seine Puffer nimmt — der ESP stirbt mit `OSError: WiFi Out of Memory` und hängt in einer Watchdog-Bootschleife. Vorkompilierter Bytecode braucht beim Laden einen Bruchteil des RAMs und umgeht das Problem.
 
-```bash
-pip install mpy-cross
-python -m mpy_cross -o app.mpy sender.py     # für den Kart-ESP
-python -m mpy_cross -o app.mpy bridge.py     # für die Bridge — separat!
-```
-
-Auf dem Gerät liegt dann `app.mpy` plus das Mini-`main.py` aus [`esp_libs/main_stub.py`](esp_libs/main_stub.py), das nur `import app` enthält.
-
-### 3. Übertragen
+Der Build kompiliert alles vor, das Installationsskript spielt es per `mpremote` auf (alle Befehle aus dem Projekt-Wurzelverzeichnis):
 
 ```bash
-# ── Kart-ESP ── (alles aus dem Projekt-Wurzelverzeichnis)
-python -m mpy_cross -o app.mpy sender.py
-mpremote connect COM3 cp esp_libs/mpu6050.py :mpu6050.py
-mpremote connect COM3 cp esp_libs/micropyGPS.py :micropyGPS.py
-mpremote connect COM3 cp esp_libs/frame.py :frame.py
-mpremote connect COM3 cp esp_libs/calc.py :calc.py
-mpremote connect COM3 cp esp_libs/config_store.py :config_store.py
-mpremote connect COM3 cp esp_libs/radio.py :radio.py
-mpremote connect COM3 cp esp_libs/imu_task.py :imu_task.py
-mpremote connect COM3 cp esp_libs/gps_task.py :gps_task.py
-mpremote connect COM3 cp app.mpy :app.mpy
-mpremote connect COM3 cp esp_libs/main_stub.py :main.py
-
-# ── Bridge-ESP ──
-python -m mpy_cross -o app.mpy bridge.py
-mpremote connect COM4 cp esp_libs/frame.py :frame.py
-mpremote connect COM4 cp app.mpy :app.mpy
-mpremote connect COM4 cp esp_libs/main_stub.py :main.py
+pip install mpy-cross==1.28.0.post2 mpremote
+npm run build:fw
+python scripts/esp_install.py bridge COM4
+python scripts/esp_install.py sender COM3
 ```
 
-`frame.py` (Binärprotokoll) ist auf **beiden** ESPs Pflicht — ohne sie startet die Bridge nicht und der Sender schickt nichts.
+Das ist pro ESP nur **einmal** nötig. Danach kommen alle Updates aus der App; ein Kabel braucht es nur noch für eine neue MicroPython-Grundfirmware. `frame.py` (Binärprotokoll) und alle Bibliotheken sind im Paket enthalten.
 
-Details, Thonny-Weg und die Rettung aus einer Crash-Schleife: **[esp_libs/README.md](esp_libs/README.md)**
+Details, die Rettung aus einer Crash-Schleife: **[esp_libs/README.md](esp_libs/README.md)**
+
+### ESP-Software aktualisieren
+
+Ab der Erstinstallation aktualisierst du die ESPs aus der App; das Update-Paket steckt in der App. Zuerst die Bridge (Verbindungsseite, Zeile der Bridge → „Aktualisieren“), denn eine alte Bridge kann Updates nicht weiterleiten; danach jedes Kart einzeln (Kart-Fenster → Abschnitt „Kart-Software“ → „Aktualisieren“). Im laufenden oder pausierten Rennen, bei Offline-Kart und im Demo-Modus ist der Knopf gesperrt; bei Akku-Warnstufe oder fahrendem Kart fragt die App vorher nach. Läuft die neue Version nach dem Neustart nicht sauber (20 s Funkverbindung bzw. USB-Zeile der Bridge), spielt der Bootlader beim nächsten Start automatisch die alte Version zurück. Abgebrochene Übertragungen setzen beim erneuten „Aktualisieren“ fort. Die Hardware-Checkliste steht in [docs/OTA-ABNAHME.md](docs/OTA-ABNAHME.md).
 
 ---
 
@@ -206,7 +188,7 @@ Fahrer, Rennen mit allen Runden und Sektoren, Strecken und Karts speichert die A
 
 ### Karte, Charts, 3D
 
-- **Streckenkarte** mit OpenStreetMap-Hintergrund. Beim Speichern einer Strecke lädt die App die Kacheln in den lokalen Cache — danach funktioniert die Karte **offline**, ideal für eine Boxengasse ohne Empfang. Eigene Tile-URL möglich.
+- **Streckenkarte** mit OpenStreetMap-Hintergrund. Beim Speichern einer Strecke lädt die App die Kacheln in den lokalen Cache — danach funktioniert die Karte **offline**, ideal für eine Boxengasse ohne Empfang. Vom OpenStreetMap-Server lädt sie dabei höchstens 300 Kacheln je Strecke (dessen Nutzungsbedingungen verbieten Massen-Downloads; eine Kartstrecke braucht weit weniger). Eigene Tile-URL möglich.
 - **Ghost-Runde:** Die beste Runde läuft als blasse Linie mit Geisterpunkt live mit.
 - **Live-Charts** im Detail-Tab: Speed + Drehzahl auf gemeinsamer Zeitachse, G-Kräfte in drei Spuren, Gierrate als Sparkline.
 - **3D-Kart:** Umschalter am G-Meter zwischen 2D-Kreis und einem WebGL-Kart, das sich live neigt. Eigenes `.glb`/`.gltf`-Modell hochladbar. Ohne WebGL fällt die Ansicht still auf 2D zurück.
@@ -246,7 +228,7 @@ Viele Werte lassen sich **live aus der App** ändern, ohne neu zu flashen; der S
 | `WIFI_TX_POWER_DBM` | Sendeleistung | `20` (EU-Maximum) |
 | `WHEEL_CIRC_M` | Radumfang in m (0 = nur GPS-Speed) | `0` |
 | `GEAR_RATIO` | Wellenumdrehungen je Radumdrehung | `1.0` |
-| `BATT_ADC_PIN` | ADC1-Pin fürs Batterie-Monitoring (`None` = aus) | `34` |
+| `BATT_ADC_PIN` | ADC1-Pin fürs Batterie-Monitoring (`None` = aus; ohne verdrahteten Teiler sendet der Sender automatisch keine Akkuwerte) | `34` |
 | `BATT_CELLS` | LiPo-Zellen in Serie | `1` |
 
 </details>
@@ -263,6 +245,7 @@ Live änderbar: `send_ms`, `pulses_per_rev`, `wheel_circ_m`, `gear_ratio`, `batt
 | `HELLO_MS` | Hello-Takt: gerichtet an stumme Karts, dazu Pairing-Broadcast, solange ein Platz frei ist | `5000` |
 | `HELLO_QUIET_MS` | gerichtetes Hello nur, wenn das Kart so lange schweigt | `5000` |
 | `MAX_KARTS` | gleichzeitig verwaltete Karts | `4` |
+| `COMPACT_LINES` | Funk-Frame als Hex an die App durchreichen (siehe Datenprotokoll) | `True` |
 | `WATCHDOG_MS` | Hardware-Watchdog | `8000` |
 
 </details>
@@ -279,6 +262,14 @@ Live änderbar: `send_ms`, `pulses_per_rev`, `wheel_circ_m`, `gear_ratio`, `batt
 ## Datenprotokoll
 
 Auf der Funkstrecke fahren die Pakete binär; zwischen Bridge und App sind es UTF-8-JSON-Zeilen (eine pro Paket).
+
+Telemetrie reicht die Bridge kompakt durch — der 37-Byte-Funk-Frame als Hex, die App entpackt ihn (`src/frame.js`):
+
+```json
+{"f":"03d2049c0e…","m":"dead00000001","l":3,"b":49970,"r":-63}
+```
+
+`f` ist der Frame, `m` die Kart-MAC, `l` die Zahl verlorener Pakete, `b` der Zeitpunkt des Funkempfangs auf der Bridge-Uhr (ms; daraus rechnet die App die Zeitnahme), `r` der RSSI. Eine Zeile hat rund 140 Byte statt 440 — bei 115200 Baud passen so vier Karts durch die Leitung, ausgeschrieben waren es keine drei. Mit `COMPACT_LINES = False` in `bridge.py` schreibt die Bridge die Felder wieder aus (für eine App vor dieser Umstellung); die App liest beide Formen. Entpackt sieht ein Paket so aus:
 
 **Telemetrie (Kart → Bridge → App)**
 

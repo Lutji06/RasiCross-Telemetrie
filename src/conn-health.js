@@ -17,7 +17,7 @@ const THRESHOLDS = Object.freeze({
 
 function _num(v) { return (typeof v === 'number' && isFinite(v)) ? v : null; }
 
-// classifyKart({ now, lastPacketAt, rssi, hz, gpsFix, gpsLastAt })
+// classifyKart({ now, lastPacketAt, rssi, hz, gpsFix, gpsLastAt, updating })
 //   -> { level: 'ok'|'warn'|'off', hints: [String] }
 // Prioritaet: offline > Signal > GPS > Rate > Paketalter; max. MAX_HINTS.
 // Fehlende Werte (rssi null, hz null, gpsFix undefined) werden nicht bewertet.
@@ -25,6 +25,10 @@ function classifyKart(a) {
   const o = a || {};
   const now = _num(o.now) !== null ? _num(o.now) : 0;
   const last = _num(o.lastPacketAt);
+  // Funk-Update laeuft: das Kart schweigt absichtlich (Neustart), kein Alarm.
+  if (o.updating === true) {
+    return { level: 'warn', hints: ['Software-Update läuft — das Kart sendet danach wieder.'] };
+  }
   if (last === null || now - last > THRESHOLDS.OFFLINE_MS) {
     const hint = last === null
       ? 'Keine Pakete empfangen — Akku, Reichweite oder Sender prüfen.'

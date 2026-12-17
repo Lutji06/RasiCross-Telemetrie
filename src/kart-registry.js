@@ -21,6 +21,10 @@
       // EMA, Phase 61). gx/gyLerp starten bei 0 -- gauges.js lerpt sie direkt.
       display: { speedLerp: null, rpmLerp: null, gxLerp: 0, gyLerp: 0 },
       gps: { fix: false, lastAt: null },
+      // Sender-Diagnose aus dem Frame (null = noch nicht gemeldet):
+      // gpsHealth 'ok'|'searching'|'lost'|'disabled', sendMs = Sende-
+      // Intervall, imuCal 1 = Sender kalibriert gerade selbst.
+      diag: { gpsHealth: null, sendMs: null, imuCal: null },
       spdSrc: 'gps',
       batt: { present: false, vbat: 0, soc: 0, warn: 0, _lastWarn: 0 },
       max: { speed: 0, rpm: 0, g: 0 },
@@ -48,6 +52,7 @@
       activeRaceId: null,
       name: null, color: null,
       _attLastMs: 0,
+      pktAt: null,       // geschaetzter Funkempfang des letzten Pakets (ms)
     };
   }
 
