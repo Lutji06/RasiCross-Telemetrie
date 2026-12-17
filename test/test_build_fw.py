@@ -105,10 +105,13 @@ class TestBuildFw(unittest.TestCase):
     def test_install_befehle(self):
         out, man = self.build()
         cmds = esp_install.install_commands("sender", "COM3", out)
+        # mpremote ueber den laufenden Python-Interpreter: das Skript
+        # "mpremote" liegt unter Windows oft nicht im PATH.
+        base = [sys.executable, "-m", "mpremote", "connect", "COM3"]
         for c in cmds:
-            self.assertEqual(c[:3], ["mpremote", "connect", "COM3"])
+            self.assertEqual(c[:len(base)], base)
         self.assertEqual(len(cmds), 3)
-        park, version, session = (c[3:] for c in cmds)
+        park, version, session = (c[len(base):] for c in cmds)
         # 1. Programm parken + Reset: Neustart OHNE App und Watchdog
         self.assertEqual(park[0], "exec")
         self.assertIn("os.rename('main.py', 'main_prev.py')", park[1])
