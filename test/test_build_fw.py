@@ -52,7 +52,7 @@ class TestBuildFw(unittest.TestCase):
             self.assertEqual(f["sha256"], hashlib.sha256(data).hexdigest())
             total += len(data)
         self.assertEqual(man["total"], total)
-        self.assertEqual(man["micropython"], "1.28")
+        self.assertEqual(man["micropython"], "1.29")
         self.assertEqual(len(man["id"]), 16)
         int(man["id"], 16)
         self.assertEqual(man["device"], "sender")
