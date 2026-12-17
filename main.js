@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, powerSaveBlocker } = require("electron");
+const { app, BrowserWindow, ipcMain, powerSaveBlocker, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsp = fs.promises;
@@ -95,6 +95,48 @@ ipcMain.handle("serial:write", async (event, line) => {
 });
 
 // ──────────────────────────────────────────────────────────────
+// ESP-Firmware-Pakete (OTA): build/esp-fw/<sender|bridge>/ mit manifest.json
+// und den .mpy-Dateien. Gelesen wird nur, was im Manifest steht.
+// ──────────────────────────────────────────────────────────────
+const FW_DEVICES = ["sender", "bridge"];
+
+function fwDir(device) {
+  if (FW_DEVICES.indexOf(device) < 0) return null;
+  var root = app.isPackaged
+    ? path.join(process.resourcesPath, "esp-fw")
+    : path.join(__dirname, "build", "esp-fw");
+  return path.join(root, device);
+}
+
+async function fwManifest(device) {
+  var dir = fwDir(device);
+  if (!dir) return null;
+  try {
+    return JSON.parse(await fsp.readFile(path.join(dir, "manifest.json"), "utf8"));
+  } catch (e) {
+    return null;
+  }
+}
+
+ipcMain.handle("rasi-fw:manifest", async (event, device) => fwManifest(device));
+
+ipcMain.handle("rasi-fw:files", async (event, device) => {
+  var man = await fwManifest(device);
+  if (!man || !Array.isArray(man.files)) return null;
+  try {
+    var dir = fwDir(device);
+    var out = {};
+    for (var f of man.files) {
+      var buf = await fsp.readFile(path.join(dir, path.basename(String(f.name))));
+      out[f.name] = new Uint8Array(buf);
+    }
+    return out;
+  } catch (e) {
+    return null;
+  }
+});
+
+// ──────────────────────────────────────────────────────────────
 // 3D-Kart-Modell file I/O (Phase 12)
 // ──────────────────────────────────────────────────────────────
 function kartPaths() {
@@ -135,6 +177,53 @@ ipcMain.handle("rasi-kart:clear", async () => {
   }
 });
 
+// ---------- Datenspeicher (Rennen, Strecken, Karts, Einstellungen) ----------
+// Eine JSON-Datei im Nutzerprofil statt localStorage (dort war nach wenigen
+// MB Schluss). Geschrieben wird ueber eine Temp-Datei + Umbenennen, damit ein
+// Absturz mitten im Schreiben nie eine halbe Datei hinterlaesst. Beim ersten
+// Speichern einer Sitzung wandert der Stand vom Start nach .bak.
+function _storeFile() {
+  return path.join(app.getPath("userData"), "rasicross-data.json");
+}
+function _readJsonFile(p) {
+  try {
+    const s = fs.readFileSync(p, "utf8");
+    JSON.parse(s);                     // nur gueltiges JSON zaehlt
+    return s;
+  } catch (_) { return null; }
+}
+let _storeBackedUp = false;
+
+ipcMain.on("rasi-store:load", (e) => {
+  const f = _storeFile();
+  e.returnValue = _readJsonFile(f) || _readJsonFile(f + ".bak");
+});
+
+ipcMain.on("rasi-store:save", (e, json) => {
+  try {
+    if (typeof json !== "string" || !json) throw new Error("leerer Stand");
+    const f = _storeFile();
+    if (!_storeBackedUp) {
+      _storeBackedUp = true;
+      if (_readJsonFile(f)) { try { fs.copyFileSync(f, f + ".bak"); } catch (_) {} }
+    }
+    fs.writeFileSync(f + ".tmp", json, "utf8");
+    fs.renameSync(f + ".tmp", f);
+    e.returnValue = true;
+  } catch (err) {
+    console.error("rasi-store:save:", err.message);
+    e.returnValue = false;
+  }
+});
+
+ipcMain.on("rasi-store:clear", (e) => {
+  const f = _storeFile();
+  for (const suffix of ["", ".bak", ".tmp"]) {
+    try { fs.unlinkSync(f + suffix); } catch (_) {}
+  }
+  e.returnValue = true;
+});
+
 // ---------- OSM tile cache (Phase 17) ----------
 const TILE_FETCH_TIMEOUT_MS = 5000;
 const TILE_RATE_LIMIT_MS = 500;
@@ -143,8 +232,22 @@ const TILE_429_PAUSE_MS = 30000;
 let _tileCancelFlag = false;
 let _lastTileFetchAt = 0;
 
+// Abstand zwischen zwei Downloads -- als Kette, damit er auch fuer
+// gleichzeitig eintreffende Anfragen gilt. Ohne die Kette warteten alle
+// parallelen Aufrufe dieselben 500 ms ab und feuerten dann gemeinsam.
+let _tileGate = Promise.resolve();
+function _tileRateSlot() {
+  const slot = _tileGate.then(async function () {
+    const wait = TILE_RATE_LIMIT_MS - (Date.now() - _lastTileFetchAt);
+    if (wait > 0) await new Promise(function (r) { setTimeout(r, wait); });
+    _lastTileFetchAt = Date.now();
+  });
+  _tileGate = slot;
+  return slot;
+}
+
 function _tileDir(host, z, x) {
-  return path.join(app.getPath("userData"), "tiles", host, String(z), String(x));
+  return path.join(app.getPath("userData"), "tiles", RasiTiles.safeHostDir(host), String(z), String(x));
 }
 function _tilePath(host, z, x, y) {
   return path.join(_tileDir(host, z, x), String(y) + ".png");
@@ -159,11 +262,13 @@ function _userAgent() {
 
 function _httpGet(url) {
   return new Promise(function (resolve) {
-    const u = new URL(url);
+    let u;
+    try { u = new URL(url); } catch (_) { return resolve({ ok: false, status: -4 }); }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return resolve({ ok: false, status: -4 });
     const lib = u.protocol === "https:" ? require("https") : require("http");
-    const req = lib.get({
-      hostname: u.hostname,
-      path: u.pathname + u.search,
+    // Die ganze URL uebergeben: frueher gingen nur hostname + path raus,
+    // ein Port in der Vorlage ("server:8080") fiel dabei stumm weg.
+    const req = lib.get(u, {
       headers: { "User-Agent": _userAgent(), "Accept": "image/png,image/*" },
       timeout: TILE_FETCH_TIMEOUT_MS,
     }, function (res) {
@@ -199,11 +304,7 @@ async function _fetchTileToCache(host, template, z, x, y) {
     return { ok: true, buf: buf, fromCache: true };
   } catch (_) { /* miss -> fetch */ }
 
-  const sinceLast = Date.now() - _lastTileFetchAt;
-  if (sinceLast < TILE_RATE_LIMIT_MS) {
-    await new Promise(function (r) { setTimeout(r, TILE_RATE_LIMIT_MS - sinceLast); });
-  }
-  _lastTileFetchAt = Date.now();
+  await _tileRateSlot();
 
   const res = await _httpGet(_expandUrl(template, z, x, y));
   if (!res.ok) return { ok: false, status: res.status };
@@ -238,13 +339,30 @@ ipcMain.handle("rasi-tiles:fetch", async function (_e, args) {
   return { ok: true, dataUrl: "data:image/png;base64," + r.buf.toString("base64"), fromCache: r.fromCache };
 });
 
+// Vorladen ganzer Gebiete: Die Tile Usage Policy des OSM-Servers verbietet
+// Massen-Downloads. Eine Kartstrecke braucht bei Zoom 16-18 wenige Dutzend
+// Kacheln -- darueber verweigert die App das Vorladen vom OSM-Server (andere
+// Anbieter haben eigene Bedingungen; dort gilt die allgemeine Obergrenze).
+const OSM_PREFETCH_MAX_TILES = 300;
+const PREFETCH_MAX_TILES = 3000;
+const PREFETCH_Z_MAX = 19;
+function _isOsmHost(host) {
+  const h = String(host || "").toLowerCase().split(":")[0];
+  return h === "tile.openstreetmap.org" || h.endsWith(".tile.openstreetmap.org");
+}
+
 ipcMain.handle("rasi-tiles:cacheArea", async function (e, args) {
   _tileCancelFlag = false;
   const host = String(args.host || "");
   const template = String(args.urlTemplate || "");
-  const tilesToFetch = _tilesForArea(args.bbox || {}, args.zMin | 0, args.zMax | 0);
+  const zMin = Math.max(0, args.zMin | 0), zMax = Math.min(PREFETCH_Z_MAX, args.zMax | 0);
+  const tilesToFetch = _tilesForArea(args.bbox || {}, zMin, zMax);
   let done = 0, errors = 0;
   const total = tilesToFetch.length;
+  const limit = _isOsmHost(host) ? OSM_PREFETCH_MAX_TILES : PREFETCH_MAX_TILES;
+  if (total > limit) {
+    return { done: 0, total, errors: 0, cancelled: false, refused: true, limit };
+  }
   for (const t of tilesToFetch) {
     if (_tileCancelFlag) break;
     let r = await _fetchTileToCache(host, template, t.z, t.x, t.y);
@@ -316,6 +434,10 @@ function updateGuardReason() {
   if (!autoUpdater) return "unavailable";
   if (!app.isPackaged) return "dev";
   if (process.env.PORTABLE_EXECUTABLE_FILE) return "portable";
+  // macOS installiert Updates nur fuer signierte Apps; der Mac-Build ist
+  // unsigniert (package.json: mac.identity = null). Ohne diese Sperre
+  // meldete die Update-Pruefung dort bei jedem Start einen Fehler.
+  if (process.platform === "darwin") return "mac-unsigned";
   return null;
 }
 
@@ -381,6 +503,17 @@ ipcMain.handle("rasi-power:keepAwake", async (_e, on) => {
   return powerBlockerId != null;
 });
 
+// Echte Links (z. B. die OSM-Lizenz in den Einstellungen) im Standard-
+// Browser oeffnen statt stumm zu verwerfen -- aber nie in einem App-Fenster
+// (dort haette die Seite die Preload-Bruecke). Nur http(s).
+function _openExternal(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === "https:" || u.protocol === "http:") shell.openExternal(u.href);
+  } catch (_) { /* unbrauchbare URL -> nichts tun */ }
+  return { action: "deny" };
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -402,7 +535,9 @@ function createWindow() {
   // Phase 59: width gilt hier VOR dem Features-String des Renderers und
   // muss den Viewport (abzueglich Rahmen + Scrollbar) ueber dem
   // 440-px-Stapel-Breakpoint halten -- 460 ergab ~427 und stapelte immer.
-  mainWindow.webContents.setWindowOpenHandler(() => ({
+  // Nur das leere Fenster, das der Renderer selbst fuellt -- jede echte URL
+  // wird abgelehnt.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => (url && url !== "about:blank") ? _openExternal(url) : ({
     action: "allow",
     overrideBrowserWindowOptions: {
       width: 520,
@@ -416,6 +551,11 @@ function createWindow() {
   }));
   mainWindow.webContents.on("did-create-window", (win) => {
     win.setMenuBarVisibility(false);
+  });
+  // Das Hauptfenster bleibt auf der App-Seite (Neuladen ist erlaubt).
+  mainWindow.webContents.on("will-navigate", (e, url) => {
+    const cur = mainWindow.webContents.getURL();
+    if (String(url).split("#")[0] !== String(cur).split("#")[0]) e.preventDefault();
   });
   // Phase 42: Dev laedt den Vite-Server (HMR), sonst den Vite-Build.
   if (process.env.VITE_DEV_SERVER_URL) {

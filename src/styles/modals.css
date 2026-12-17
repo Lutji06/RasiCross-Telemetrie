@@ -5,8 +5,7 @@
   position:fixed;inset:0;z-index:200;
   display:none;align-items:center;justify-content:center;
   background:rgba(5,7,15,.78);
-  padding:var(--sp-18);
-  backdrop-filter:blur(14px) saturate(180%);
+  padding:var(--sp-20);
   animation:overlayIn .25s ease;
 }
 .overlay.show{display:flex}
@@ -15,7 +14,7 @@
 .dialog{
   background:var(--surf);
   border:1px solid var(--bor);
-  border-radius:var(--r-2xl);
+  border-radius:var(--r-xl);
   padding:var(--sp-24);
   max-width:560px;width:100%;
   max-height:90vh;overflow:auto;
@@ -27,10 +26,10 @@
    Feder bliebe stehen. Die Overlays des Hauptfensters federn ueber
    motion.js und tragen diese Klasse nicht. */
 .dialog.grow-in{
-  animation:dialogIn .3s cubic-bezier(.34,1.56,.64,1);
+  animation:dialogIn .3s var(--ease);
 }
 @keyframes dialogIn{
-  from{opacity:0;transform:scale(.92) translateY(20px)}
+  from{opacity:0;transform:scale(.96) translateY(8px)}
   to{opacity:1;transform:scale(1) translateY(0)}
 }
 @media (prefers-reduced-motion: reduce){
@@ -38,15 +37,14 @@
 }
 .dialog h3{
   font-family:var(--sans);font-size:var(--fs-18);
-  font-weight:700;margin-bottom:8px;
-  letter-spacing:-.02em;
+  font-weight:600;margin-bottom:8px;
 }
 .dialog p{
   color:var(--tx-dim);font-size:var(--fs-13);
   margin-bottom:16px;line-height:1.6;
 }
 .dialog-btns{
-  display:flex;gap:var(--sp-10);justify-content:flex-end;
-  margin-top:18px;
+  display:flex;gap:var(--sp-12);justify-content:flex-end;
+  margin-top:16px;
 }
 

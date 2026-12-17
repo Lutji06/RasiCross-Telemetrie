@@ -140,10 +140,6 @@ function updatePitWall() {
 // und die RSSI-Sparkline sind nach conn-ui.js umgezogen -- die Verbindungs-
 // seite hat dort ihren einzigen 1-Hz-Writer.
 
-// Interface-Marker: von rasicross.js (init-Bindings, 1Hz-Loop)/serial-demo.js
-// genutzte Funktionen -- verhindert no-unused-vars, dokumentiert das API.
-void [openPitWall, closePitWall, pwKeyHandler, updatePitWall];
-
 // ESM-Export (Phase 42): bisherige Interface-Globals von pit-wall.js
 export {
   openPitWall, closePitWall, pwKeyHandler, updatePitWall,

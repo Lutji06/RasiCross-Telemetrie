@@ -4,7 +4,7 @@
 //  Nur Deklarationen auf Top-Level -- kein Code laeuft beim Laden.
 // ============================================================
 import { declutterLabels, ghostPointAt, lineEndpointsFromGate } from './geo.js';
-import { state, $, css, dpr, elSize, activeKart } from './rasicross.js';
+import { state, $, css, dpr, elSize, activeKart, kartMetaPeek } from './rasicross.js';
 import { activeRace, lapClockNow } from './races.js';
 import RasiKartRank from './kart-rank.js';
 import RasiLapEngine from './lap-engine.js';
@@ -138,14 +138,14 @@ function drawTrackOn(c) {
   // Phase 33: Live-Positions-Overlay statt einzelnem GPS-Punkt. Nur auf der
   // Live-Karte; scanCanvas/editorCanvas bekommen keine Kart-Marker.
   if (c.id === 'trackCanvas') drawKartMarkersOn(c, ctx);
-  // ---- Attribution overlay (OSM Tile Usage Policy) ----
+  // ---- Quellenangabe des Kartenanbieters (Nutzungsbedingungen) ----
   if (_tilesPaintedAtZ !== null) {
     ctx.save();
     ctx.font = (10 * dpr()) + 'px monospace';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
     ctx.fillStyle = 'rgba(255,255,255,.65)';
-    ctx.fillText('© OpenStreetMap-Mitwirkende', w - 6 * dpr(), h - 4 * dpr());
+    ctx.fillText(RasiTileRenderer.currentAttribution(), w - 6 * dpr(), h - 4 * dpr());
     ctx.restore();
   }
 }
@@ -187,8 +187,8 @@ function drawKartMarkersOn(c, ctx) {
       const t = k.telemetry;
       if (!t.lat || !t.lon) return;        // kein GPS-Fix -> kein Marker
       const xy = gpsXYOnCanvas(t.lat, t.lon, c);
-      // Kart-Farbe NUR lesen (state.kartMeta) — kein localStorage-Write im Draw-Loop.
-      const meta = state.kartMeta && state.kartMeta[mac];
+      // Kart-Farbe NUR lesen (kartMetaPeek) — kein localStorage-Write im Draw-Loop.
+      const meta = kartMetaPeek(mac);
       const color = (meta && meta.color) || '#3aa0e8';
       const isActive = (mac === state.activeKartMac);
       const stale = k.connection.lastPacketAt ? (now - k.connection.lastPacketAt > 2000) : true;
@@ -322,11 +322,6 @@ function initTrackCanvases() {
 // Click-Handler an -- ESM-Importe waeren eine read-only Momentaufnahme.
 function trackCanvas() { return _trackCanvas; }
 function scanCanvas() { return _scanCanvas; }
-
-// Interface-Marker: von rasicross.js (u.a. init/Render-Loop/Editor/Sektoren)
-// genutzte Funktionen -- verhindert no-unused-vars, dokumentiert das API.
-void [initTrackCanvases, resizeCanvases, gpsXYOnCanvas, drawTrack,
-      drawTrackOn, drawLineOn, drawGhostOn, drawHeatmapOn];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von map-draw.js
 export {

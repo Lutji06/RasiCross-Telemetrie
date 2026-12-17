@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — telemetry.js  (Telemetrie-Pipeline, Phase 44)
-//  Herausgeloest aus rasicross.js — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (Phase 44).
 // ============================================================
 
 import { checkSectorCrossings } from './track.js';
@@ -16,11 +16,16 @@ import RasiKartBar from './kart-bar.js';
 import RasiLapEngine from './lap-engine.js';
 import { rcToast, rcAudio } from './rasicross.js';
 import { routeConfigAck } from './kart-settings-window.js';
+import { handleOtaMessage, noteBridgeStatus } from './ota-ui.js';
 import { maybeShowEquipDialog } from './kart-equip.js';
 import { flushPendingBridge } from './karts-page.js';
 import { state, activeKart, kartFor, saveDataDebounced, kartMetaFor,
          kartRosterMacs } from './store.js';
 import RasiKartRoster from './kart-roster.js';
+import RasiRxClock from './rx-clock.js';
+
+// Eine Uhr fuer die Bridge (alle Karts teilen ihre Zeitbasis).
+const _rxClock = RasiRxClock.create();
 
 // Drift-Eingaenge aus einem (Roh-)Paket.
 // Wendet die IMU-Kalibrierung an (gy: Null-Offset, swap, Einbaulage, invertGy;
@@ -65,7 +70,7 @@ function processTelemetry(d) {
       state._kartHz = state._kartHz || {};
       if (Array.isArray(d.karts)) {
         for (const ks of d.karts) {
-          if (!ks || !ks.mac) continue;
+          if (!ks || !RasiKartRoster.isValidMac(ks.mac)) continue;
           // Phase 59: reine NVS-Altlasten der Bridge (nie seit Boot gefunkt,
           // in der App unbekannt) erzeugen keine Geister-Eintraege mehr.
           const _known = state.karts.has(ks.mac)
@@ -80,9 +85,12 @@ function processTelemetry(d) {
       }
       // Phase 59: Bridge erreichbar — gequeue-te forget/reset-Kommandos zustellen.
       flushPendingBridge();
+      noteBridgeStatus(d);
       RasiKartBar.render(state);
       return;
     }
+    // OTA-Antworten sind nie Telemetrie (ota_info/ota_ack, auch mit from_mac).
+    if (typeof d.type === 'string' && d.type.startsWith('ota_')) { handleOtaMessage(d); return; }
     if (d.type === 'config_ack') { routeConfigAck(d); return; }
     // Phase 59: Bridge-Meta-Zeilen ohne from_mac duerfen keinem Kart
     // (insb. nicht dem default-Bucket) zugebucht werden — sonst erscheint
@@ -91,6 +99,9 @@ function processTelemetry(d) {
     // Ziel-Kart aufloesen (MAC = Identitaet). Schreibpfade laufen explizit
     // ueber k statt ueber die aktive-Kart-Proxy-Fassade, damit Hintergrund-
     // Karts ihren eigenen Zustand fuellen.
+    // Eine unbrauchbare from_mac (Stoerung auf der Leitung, fremdes Geraet)
+    // wird nicht zum Kart.
+    if (d.from_mac != null && !RasiKartRoster.isValidMac(d.from_mac)) return;
     const _mac = d.from_mac || KartRegistry.DEFAULT_MAC;
     const k = kartFor(_mac);
     if (!k) {
@@ -112,6 +123,12 @@ function processTelemetry(d) {
     if (state.serial.connected) k.connection.source = 'serial';
     k.connection.packets++;
     k.connection.lastPacketAt = Date.now();
+    // Zeitpunkt des Funkempfangs fuer die Zeitnahme: aus dem Stempel der
+    // Bridge statt aus der Ankunft im Renderer (rx-clock.js). Demo und
+    // Pakete ohne Stempel: jetzt.
+    k.pktAt = (k.connection.source === 'serial' && typeof d.bridge_ms === 'number')
+      ? RasiRxClock.stamp(_rxClock, d.bridge_ms, k.connection.lastPacketAt)
+      : k.connection.lastPacketAt;
     kartMetaFor(_mac, Math.max(0, state.karts.macs().indexOf(_mac))).lastSeenAt = Date.now();
     // Phase 57: unbekannte echte Karts einmalig nach Ausstattung fragen.
     if (k.connection.source === 'serial') maybeShowEquipDialog(_mac);
@@ -154,7 +171,7 @@ function processTelemetry(d) {
       if (!k.engine._warned
           && RasiEngine.serviceDue(k.engine.totalMs, k.engine.lastServiceMs, k.engine.serviceIntervalH)) {
         k.engine._warned = true;
-        rcToast('🔧 Wartung fällig — '
+        rcToast('Wartung fällig — '
           + RasiEngine.hoursText(RasiEngine.sinceServiceMs(k.engine.totalMs, k.engine.lastServiceMs))
           + ' seit letzter Wartung', 6000);
       }
@@ -206,8 +223,11 @@ function processTelemetry(d) {
     // -> Winkel (Komplementaerfilter), minus Null-Offset. di.latAccel = kalibrierte
     // Querbeschleunigung; gz = Accel-Z.
     const _attNow = (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    const _attDt = _attLastMs ? (_attNow - _attLastMs) / 1000 : 0.08;
-    _attLastMs = _attNow;
+    // Zeitstempel PRO KART: ein gemeinsamer Stempel mass bei mehreren Karts
+    // den Abstand zum Paket irgendeines Karts -- dt war viel zu klein und
+    // der Gyro-Anteil der Fusion entsprechend zu schwach.
+    const _attDt = k._attLastMs ? (_attNow - k._attLastMs) / 1000 : 0.08;
+    k._attLastMs = _attNow;
     const _rollRaw = RasiAttitude.rollStep(
       k.attitude.rollDeg + k.calibration.rollZero,
       di.rollRate, di.latAccel, di.gz, _attDt, 0.98);
@@ -216,7 +236,7 @@ function processTelemetry(d) {
       k.attitude.overState, k.attitude.rollDeg, state.settings.rollover);
     k.attitude.over = k.attitude.overState.active;
     if (k.attitude.overState.onset) {
-      rcToast('⚠ Mäher umgekippt!', 4000);
+      rcToast('Mäher umgekippt', 4000);
       rcAudio.rollover();
     }
     const lat = Number(d.lat);
@@ -225,6 +245,9 @@ function processTelemetry(d) {
     k.gps.fix = hasGps;
     if (lat && lon) k.gps.lastAt = Date.now();
     if (d.spd_src) k.spdSrc = d.spd_src;
+    if (typeof d.gps_health === 'string') k.diag.gpsHealth = d.gps_health;
+    if (d.send_ms != null) k.diag.sendMs = Number(d.send_ms) || null;
+    if (d.imu_cal != null) k.diag.imuCal = Number(d.imu_cal) ? 1 : 0;
     // Batterie (A3): vbat/soc langsam -> nur bei Anwesenheit aktualisieren
     // (sonst letzten Wert behalten); batt_warn jedes Paket wenn aktiv.
     if (d.vbat != null) { k.batt.vbat = Number(d.vbat) || 0; k.batt.present = true; }
@@ -233,8 +256,8 @@ function processTelemetry(d) {
       k.batt.present = true;
       const w = Number(d.batt_warn) || 0;
       if (w > k.batt._lastWarn) {           // nur Aufwaerts-Transition
-        if (w === 2) { rcToast('⛔ Akku kritisch!', 3500); rcAudio.battCrit(); }
-        else if (w === 1) { rcToast('⚠ Akku schwach', 3000); rcAudio.battWarn(); }
+        if (w === 2) { rcToast('Akku kritisch', 3500); rcAudio.battCrit(); }
+        else if (w === 1) { rcToast('Akku schwach', 3000); rcAudio.battWarn(); }
       }
       k.batt._lastWarn = w;
       k.batt.warn = w;
@@ -274,7 +297,7 @@ function processTelemetry(d) {
     // Phase 71: nicht in der Pause -- die Punkte gehoeren nicht zur Runde
     // und braechten nach dem Fortsetzen rueckwaerts laufende t-Werte.
     if (k.lapStart && lat && lon && activeRace()?.status !== 'paused') {
-      k.currentLapTrace.push({ t: Date.now() - k.lapStart, lat, lon, speed });
+      k.currentLapTrace.push({ t: k.pktAt - k.lapStart, lat, lon, speed });
       if (k.currentLapTrace.length > 5000) k.currentLapTrace.shift();
     }
     // Phase 30: Lap-/Sektorerkennung laeuft PRO KART (k/mac explizit), nicht mehr
@@ -295,7 +318,7 @@ function processTelemetry(d) {
     // prevAt = erstes Auftreten dieser Position (GPS liefert seltener, als
     // gefunkt wird), prevSeenAt = letztes Paket mit ihr.
     if (lat && lon) {
-      const _tNow = Date.now();
+      const _tNow = k.pktAt;
       if (lat !== k.autoLap.prevLat || lon !== k.autoLap.prevLon) {
         k.autoLap.prevLat = lat;
         k.autoLap.prevLon = lon;
@@ -314,7 +337,5 @@ function processTelemetry(d) {
     }
   } catch (e) { console.warn('processTelemetry:', e); }
 }
-
-let _attLastMs = 0;            // wall-clock of last attitude fusion step (ms)
 
 export { processTelemetry };

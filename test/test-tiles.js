@@ -82,3 +82,16 @@ test('bboxToCanvasTransform: project corner points to canvas corners', () => {
   // The non-constraining dimension should be centred inside the canvas (xSE strictly inside (ox, W-pad)).
   assert.ok(xSE > tr.ox && xSE < W - pad, `xSE=${xSE} not inside (${tr.ox}, ${W - pad})`);
 });
+
+test('safeHostDir: Port und Sonderzeichen ergeben einen gueltigen Ordnernamen', () => {
+  assert.equal(T.safeHostDir('tile.openstreetmap.org'), 'tile.openstreetmap.org');
+  assert.equal(T.safeHostDir('localhost:8080'), 'localhost_8080');
+  assert.equal(T.safeHostDir('a/b:c'), 'a_b_c');
+});
+
+test('safeHostDir: leer oder reine Punkte -> unknown (kein Pfad-Ausbruch)', () => {
+  assert.equal(T.safeHostDir(''), 'unknown');
+  assert.equal(T.safeHostDir(null), 'unknown');
+  assert.equal(T.safeHostDir('.'), 'unknown');
+  assert.equal(T.safeHostDir('..'), 'unknown');
+});

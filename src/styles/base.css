@@ -6,23 +6,22 @@
   width:var(--side-w);
   background:var(--surf);
   border-right:1px solid var(--bor);
-  padding:var(--sp-24) var(--sp-14) var(--sp-18);
-  display:flex;flex-direction:column;gap:var(--sp-6);
+  padding:var(--sp-24) var(--sp-16) var(--sp-20);
+  display:flex;flex-direction:column;gap:var(--sp-8);
   z-index:50;
   overflow-y:auto;
 }
 .brand{
   display:flex;flex-direction:column;gap:var(--sp-8);
-  padding:0 0 var(--sp-18);
-  margin-bottom:10px;
+  padding:0 0 var(--sp-20);
+  margin-bottom:12px;
   border-bottom:1px solid var(--div);
 }
 .brand-mark{
   width:100%;aspect-ratio:216/76;
   border-radius:var(--r-md);
-  background:linear-gradient(135deg,var(--pr) 0%,var(--pr-2) 100%);
+  background:var(--pr);
   overflow:hidden;
-  box-shadow:var(--glow-lg) var(--pr-glow);
   position:relative;
 }
 .brand-mark svg{width:100%;height:100%;display:block;position:relative;z-index:2}
@@ -34,63 +33,55 @@
 /* 9er-Versal im SVG: Weiss bei 80 % Deckkraft faellt auf dunklem Akzent
    unter 4,5:1 -- in den hellen Themes voll deckend. */
 :is([data-theme=light],[data-theme=outdoor]) .brand-mark svg text{opacity:1}
-.brand-mark::after{
-  content:'';position:absolute;inset:1px;border-radius:var(--r-md);
-  background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 50%);
-  pointer-events:none;z-index:3;
-}
 .brand-text{padding:0 var(--sp-4)}
 .brand-name{display:none}    /* RasiCross sitzt jetzt im SVG-Wordmark */
 .brand-sub{
   font-family:var(--mono);font-size:var(--fs-10);
   color:var(--mut);font-weight:500;
-  letter-spacing:.04em;
 }
 
 .nav-group{
   display:flex;flex-direction:column;gap:var(--sp-2);
-  margin-bottom:14px;
+  margin-bottom:var(--sp-8);
 }
+/* Gruppentitel sitzt naeher an seinen Eintraegen als an der Gruppe darueber */
 .nav-group-title{
-  font-family:var(--mono);font-size:var(--fs-10);
-  text-transform:uppercase;letter-spacing:.14em;
-  font-weight:700;color:var(--mut);
-  padding:var(--sp-8) var(--sp-10) var(--sp-6);
+  font-family:var(--sans);font-size:var(--fs-12);
+  font-weight:500;color:var(--mut);
+  padding:var(--sp-16) var(--sp-12) var(--sp-8);
 }
 .nav-item{
   display:flex;align-items:center;gap:var(--sp-10);
-  padding:var(--sp-10) var(--sp-12);border-radius:var(--r-sm);
+  padding:var(--sp-6) var(--sp-12);border-radius:var(--r-sm);
   background:transparent;border:1px solid transparent;
   color:var(--tx-dim);font-family:var(--sans);
-  font-size:var(--fs-13);font-weight:500;
-  cursor:pointer;transition:var(--t);
+  font-size:var(--fs-14);font-weight:500;
+  cursor:pointer;transition:var(--t-props);
   text-align:left;width:100%;
   position:relative;
 }
 .nav-item:hover{background:var(--soft);color:var(--tx)}
 .nav-item.active{
-  background:linear-gradient(180deg,var(--pr-soft),transparent);
+  background:var(--pr-soft);
   color:var(--pr);
-  border-color:rgba(var(--pr-rgb),.18);
-  font-weight:600;
+  border-color:transparent;
 }
 .nav-item.active::before{
   content:'';position:absolute;left:-16px;top:50%;
   width:3px;height:20px;
   background:var(--pr);border-radius:0 3px 3px 0;
   transform:translateY(-50%);
-  box-shadow:var(--glow-md) var(--pr-glow);
 }
 .nav-icon{
   width:18px;height:18px;flex-shrink:0;
   display:grid;place-items:center;
   color:currentColor;
 }
-.nav-icon svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-icon svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
 .side-foot{
   margin-top:auto;
-  padding-top:14px;
+  padding-top:16px;
   border-top:1px solid var(--div);
   display:flex;flex-direction:column;gap:var(--sp-8);
 }
@@ -99,7 +90,7 @@
   padding:var(--sp-12);border-radius:var(--r-md);
   background:var(--soft);
   border:1px solid var(--bor);
-  display:flex;align-items:center;gap:var(--sp-10);
+  display:flex;align-items:center;gap:var(--sp-12);
 }
 .conn-dot{
   width:10px;height:10px;border-radius:50%;
@@ -107,23 +98,20 @@
 }
 .conn-card.connected .conn-dot{
   background:var(--green);
-  box-shadow:var(--ring) rgba(62,224,138,.15),var(--glow-md) var(--green-glow);
-  animation:pulseDot 2s ease-in-out infinite;
+  box-shadow:var(--ring) rgba(62,224,138,.15);
 }
 .conn-card.demo .conn-dot{
   background:var(--blue);
-  box-shadow:var(--ring) rgba(90,184,255,.15),var(--glow-md) var(--blue-glow);
+  box-shadow:var(--ring) rgba(90,184,255,.15);
 }
-@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.5}}
 .conn-info{flex:1;min-width:0}
 .conn-info-l{
-  font-family:var(--mono);font-size:var(--fs-10);
-  text-transform:uppercase;letter-spacing:.1em;
-  color:var(--mut);font-weight:700;
+  font-family:var(--sans);font-size:var(--fs-11);
+  color:var(--mut);font-weight:500;
 }
 .conn-info-v{
   font-family:var(--mono);font-size:var(--fs-12);
-  color:var(--tx);font-weight:700;
+  color:var(--tx);font-weight:600;
   margin-top:1px;
 }
 
@@ -140,18 +128,15 @@
 
 .topbar{
   position:sticky;top:0;z-index:40;
-  padding:var(--sp-18) var(--sp-24);
-  background:rgba(7,9,18,.7);
-  backdrop-filter:blur(20px) saturate(180%);
+  padding:var(--sp-20) var(--sp-24);
+  background:var(--bg);
   border-bottom:1px solid var(--bor);
-  display:flex;align-items:center;gap:var(--sp-14);
+  display:flex;align-items:center;gap:var(--sp-16);
   flex-wrap:wrap;
 }
-[data-theme=light] .topbar{background:rgba(255,255,255,.7)}
-[data-theme=outdoor] .topbar{background:rgba(255,255,255,.95)}
 .topbar-title{
-  font-family:var(--sans);font-weight:700;
-  font-size:var(--fs-20);letter-spacing:-.02em;
+  font-family:var(--sans);font-weight:600;
+  font-size:var(--fs-20);
   color:var(--tx);
 }
 .topbar-sub{

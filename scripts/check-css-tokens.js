@@ -27,7 +27,8 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
     if (fs && parseFloat(fs[1]) <= 20) {
       console.error(p + ':' + (i + 1) + ' font-size ' + fs[1] + 'px roh -- var(--fs-*) nutzen'); bad++;
     }
-    const SP = [2, 4, 6, 8, 10, 12, 14, 18, 24];
+    // Unslop: 4px-Raster -- 14/18 entfallen; 6/10 nur fuer kleine Controls.
+    const SP = [2, 4, 6, 8, 10, 12, 16, 20, 24, 32];
     const sp = line.match(/(?<![a-z-])(?:padding|gap|margin)\s*:\s*([^;}]+)/);
     if (sp) {
       for (const part of sp[1].trim().split(/\s+/)) {

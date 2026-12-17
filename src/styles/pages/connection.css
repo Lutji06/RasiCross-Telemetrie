@@ -4,7 +4,7 @@
 
 /* Portstatus-Zeile im Hero */
 .conn-port-line{
-  margin-top:10px;
+  margin-top:12px;
   font-family:var(--mono);font-size:var(--fs-13);
   color:var(--mut);
 }
@@ -16,14 +16,14 @@
 /* Verbinden-Cockpit (56b): Aktions-Zeile unter der Portstatus-Zeile links */
 #tab-connection .pw-hero-content{align-items:flex-start}
 .conn-hero-actions{
-  display:flex;align-items:center;gap:var(--sp-10);
+  display:flex;align-items:center;gap:var(--sp-12);
   margin-top:12px;
 }
 .conn-details-link{
   background:transparent;border:0;cursor:pointer;
   color:var(--mut);font-size:var(--fs-12);font-weight:600;
   text-decoration:underline dotted;padding:var(--sp-4) var(--sp-2);
-  transition:var(--t);
+  transition:var(--t-props);
 }
 .conn-details-link:hover{color:var(--tx)}
 #connActionBtn:disabled{
@@ -32,32 +32,32 @@
   cursor:default;transform:none;
 }
 .conn-chip{
-  padding:var(--sp-6) var(--sp-12);border-radius:var(--r-pill);
+  padding:var(--sp-8) var(--sp-12);border-radius:var(--r-sm);
   background:var(--soft);border:1px solid var(--bor);
   color:var(--tx);font-family:var(--sans);
   font-size:var(--fs-12);font-weight:600;
-  cursor:pointer;transition:var(--t);white-space:nowrap;
+  cursor:pointer;transition:var(--t-props);white-space:nowrap;
 }
-.conn-chip:hover{border-color:var(--blue)}
+.conn-chip:hover{border-color:var(--bor2)}
+/* Demo laeuft: blaue Schrift = Demo-Zustand, keine Fuellung */
 .conn-chip.on{
-  background:var(--blue);border-color:var(--blue);color:var(--on-pr);
-  box-shadow:var(--glow-sm) var(--blue-glow);
+  color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,transparent);
 }
 
 /* Details-Aufklapper */
-.conn-details{margin-bottom:18px}
+.conn-details{margin-bottom:16px}
 
 .serial-form{
   display:grid;
   grid-template-columns:2fr 1fr auto auto;
-  gap:var(--sp-10);align-items:end;
+  gap:var(--sp-12);align-items:end;
 }
 @media(max-width:900px){
   .serial-form{grid-template-columns:1fr 1fr}
 }
 
 .mono-box{
-  padding:var(--sp-14);
+  padding:var(--sp-16);
   background:var(--soft);
   border:1px solid var(--bor);
   border-radius:var(--r-md);
@@ -77,7 +77,7 @@
 .packet-log > div{
   display:grid;
   grid-template-columns:auto 1fr;
-  gap:var(--sp-10);padding:var(--sp-6) var(--sp-8);
+  gap:var(--sp-12);padding:var(--sp-6) var(--sp-8);
   border-bottom:1px solid var(--div);
 }
 .packet-log > div:last-child{border-bottom:none}
@@ -88,13 +88,13 @@
 .conn-grid{
   display:grid;
   grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
-  gap:var(--sp-14);
+  gap:var(--sp-16);
 }
 /* cc-card, NICHT conn-card: .conn-card ist die Sidebar-Verbindungskarte
    (base.css:90, display:flex) -- die Namenskollision legte die Grid-Karten
    flach (56b-Debug-Fund). */
 .cc-card{
-  padding:var(--sp-14);
+  padding:var(--sp-16);
   background:var(--surf);
   border:1px solid var(--bor);
   border-radius:var(--r-xl);
@@ -106,16 +106,15 @@
   display:grid;place-items:center;
   font-size:var(--fs-12);min-height:96px;
 }
-.cc-head{display:flex;align-items:center;gap:var(--sp-8);margin-bottom:10px}
+.cc-head{display:flex;align-items:center;gap:var(--sp-8);margin-bottom:12px}
 .cc-dot{width:10px;height:10px;border-radius:50%;flex:none}
 .cc-name{
   font-family:var(--sans);font-size:var(--fs-14);
-  font-weight:700;color:var(--tx);flex:1;
+  font-weight:600;color:var(--tx);flex:1;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .cc-badge{
-  font-family:var(--mono);font-size:var(--fs-10);font-weight:700;white-space:nowrap;
-  text-transform:uppercase;letter-spacing:.06em;
+  font-family:var(--mono);font-size:var(--fs-11);font-weight:500;white-space:nowrap;
 }
 .cc-badge.ok{color:var(--green)}
 .cc-badge.warn{color:var(--orange)}
@@ -125,18 +124,18 @@
 }
 .cc-vals i{
   display:block;font-style:normal;
-  font-family:var(--mono);font-size:var(--fs-10);
-  color:var(--mut);text-transform:uppercase;
-  letter-spacing:.09em;font-weight:700;
+  font-family:var(--sans);font-size:var(--fs-11);
+  color:var(--mut);
+  font-weight:500;
   margin-bottom:2px;
 }
 .cc-vals b{
   font-family:var(--mono);font-size:var(--fs-13);
-  font-weight:700;color:var(--tx);
+  font-weight:600;color:var(--tx);
   font-variant-numeric:tabular-nums;
 }
 .cc-hints{
-  margin-top:10px;padding:var(--sp-8) var(--sp-10);
+  margin-top:12px;padding:var(--sp-8) var(--sp-10);
   background:var(--soft);border-radius:var(--r-sm);
   border-left:3px solid var(--orange);
   font-size:var(--fs-12);color:var(--orange);line-height:1.5;
@@ -155,13 +154,14 @@
 /* Empty-State (56b): volle Grid-Breite, erklaert Verbinden + Demo */
 .conn-empty{
   grid-column:1 / -1;
-  border:2px dashed var(--bor);border-radius:var(--r-xl);
-  padding:var(--sp-24) var(--sp-18);text-align:center;color:var(--tx);
+  border:1px dashed var(--bor2);border-radius:var(--r-xl);
+  padding:var(--sp-24) var(--sp-20);text-align:center;color:var(--tx);
 }
-.ce-icon{font-size:26px;margin-bottom:10px}
-.ce-title{font-size:var(--fs-15);font-weight:700}
+.ce-icon{display:flex;justify-content:center;color:var(--mut);margin-bottom:12px}
+.ce-icon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.ce-title{font-size:var(--fs-15);font-weight:600}
 .ce-sub{
   color:var(--mut);font-size:var(--fs-12);line-height:1.6;
-  margin-top:8px;margin-bottom:14px;
+  margin-top:8px;margin-bottom:16px;
 }
-.ce-sub b{color:var(--pr)}
+.ce-sub b{color:var(--tx)}

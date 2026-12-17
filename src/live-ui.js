@@ -110,8 +110,7 @@ function drawChart(ctx, c, series, min, max, opts = {}) {
     ctx.strokeStyle = s.color;
     ctx.lineWidth = (si ? 1.8 : 2.4) * D;
     if (s.dash) ctx.setLineDash([6 * D, 4 * D]);
-    ctx.shadowColor = s.color;
-    ctx.shadowBlur = si ? 3 * D : 8 * D;
+    // Unslop: Linien ohne Schein -- die Farbe allein unterscheidet die Serien.
     ctx.stroke();
     ctx.restore();
   });
@@ -272,8 +271,9 @@ function updateLiveKPIs() {
     // erst sichtbar sobald Daten kamen; Farbe nach warn + SoC;
     // verschwindet wieder wenn laenger als 5s kein Paket (stale).
     const _bEl = $('battPill');
-    const _battStale = !k.connection.lastPacketAt
-                    || (Date.now() - k.connection.lastPacketAt) > 5000;
+    const _battStale = !(state.otaUpdatingMac && state.otaUpdatingMac === state.activeKartMac)
+                    && (!k.connection.lastPacketAt
+                    || (Date.now() - k.connection.lastPacketAt) > 5000);
     // Phase 67: Auf der Uebersichtsseite gibt es kein Kart, auf das sich die
     // Pille beziehen koennte -- sie zeigte dort stumm den Akku des zuletzt
     // gewaehlten Karts. Jede Kachel im Raster nennt ihren eigenen SoC.
@@ -362,8 +362,8 @@ function updateLiveKPIs() {
 
 // Diagnose-Block auf #tab-detail — pro Paket geschrieben, schluckt
 // fehlende Felder still (frühe Pakete bevor erste GPS-/Batt-/RSSI-Daten da sind).
-// Hinweis: gps_sat/gps_health/send_ms/imu_cal sind im rohen ESP-NOW-Paket
-// vorhanden, werden aber bisher nicht in state gespiegelt -> zeigen '--'.
+// gps_health/send_ms/imu_cal kommen aus dem Frame (k.diag, telemetry.js);
+// die Rate meldet die Bridge je Kart (bridge_status, state._kartHz).
 function updateDiagnostics() {
   const k = activeKart();
   const t = k.telemetry || {};
@@ -371,15 +371,16 @@ function updateDiagnostics() {
   const imu = k.imu || {};
   const conn = k.connection || {};
   const gps = k.gps || {};
+  const dg = k.diag || {};
+  const hz = state._kartHz && state.activeKartMac ? state._kartHz[state.activeKartMac] : null;
 
   setText('diagGpsLat',    t.lat ? Number(t.lat).toFixed(6) : '--');
   setText('diagGpsLon',    t.lon ? Number(t.lon).toFixed(6) : '--');
-  setText('diagGpsSat',    '--');
-  setText('diagGpsHealth', gps.fix ? 'fix' : '--');
+  setText('diagGpsHealth', dg.gpsHealth || (gps.fix ? 'ok' : '--'));
 
   setText('diagPackets', String(conn.packets || 0));
   setText('diagLost',    String(conn.lost || 0));
-  setText('diagRate',    '--');
+  setText('diagRate',    hz != null ? String(hz) : '--');
   setText('diagRssi',    conn.rssi != null ? String(conn.rssi) : '--');
 
   setText('diagGx',      t.gx != null ? Number(t.gx).toFixed(2) : '0.00');
@@ -393,9 +394,9 @@ function updateDiagnostics() {
   setText('diagSoc',     (b.present && b.soc != null)  ? String(b.soc)     : '--');
   setText('diagBattWarn',b.warn != null ? String(b.warn) : '0');
 
-  setText('diagSendMs',  '--');
+  setText('diagSendMs',  dg.sendMs != null ? String(dg.sendMs) : '--');
   setText('diagSpdSrc',  k.spdSrc || '--');
-  setText('diagImuCal',  '--');
+  setText('diagImuCal',  dg.imuCal == null ? '--' : (dg.imuCal ? 'läuft' : 'aus'));
 }
 
 function updateLiveUi() {
@@ -559,12 +560,12 @@ function renderLeaderStrip() {
         : (rr.hasTrack
             ? (e.intervalLapGap > 0 ? '+' + e.intervalLapGap + ' Rd.' : '+' + Math.round(e.distIntM) + ' m')
             : '--');
-      const flMark = (fl && fl.mac === e.mac) ? ' ⚡' : '';
+      const flMark = (fl && fl.mac === e.mac) ? ' · FL' : '';
       const act = e.mac === state.activeKartMac ? ' active' : '';
-      return '<button type="button" class="ls-item' + act + '" data-mac="' + e.mac + '">'
+      return '<button type="button" class="ls-item' + act + '" data-mac="' + esc(e.mac) + '">'
         + '<b>P' + e.pos + '</b>'
-        + '<span class="ls-dot" style="background:' + m.color + '"></span>'
-        + '<span class="ls-name" style="color:' + m.color + '">' + esc(m.name) + flMark + '</span>'
+        + '<span class="ls-dot" style="background:' + esc(m.color) + '"></span>'
+        + '<span class="ls-name">' + esc(m.name) + flMark + '</span>'
         + (gap ? '<span class="ls-gap">' + gap + '</span>' : '')
         + '</button>';
     }).join('');
@@ -669,13 +670,6 @@ setInterval(() => {
   try { refreshKartSettingsWindows(); } catch (e) {}
 }, 1000);
 }
-
-// Interface-Marker: von rasicross.js/races.js/pit-wall.js
-// genutzte Funktionen -- verhindert no-unused-vars, dokumentiert das API.
-void [initLiveCharts, resizeChartCanvas, drawChart, axisFmt, drawLiveCharts,
-      drawYawSparkline, updateLiveDelta, updateLiveKPIs, updateDiagnostics,
-      updateLiveUi, renderStints, animLoop, initLiveUiLoops,
-      setLivePage, refreshOverview, renderLeaderStrip];
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von live-ui.js
 export {

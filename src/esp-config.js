@@ -1,6 +1,6 @@
 // ============================================================
 //  RasiCross — esp-config.js  (ESP-Konfigurationsformular + Ack, Phase 44)
-//  Herausgeloest aus rasicross.js — NUR bewegt, nicht geaendert.
+//  Herausgeloest aus rasicross.js (Phase 44).
 // ============================================================
 
 import { logTime } from './rasicross.js';
@@ -27,7 +27,7 @@ function applyEspConfigAck(d, doc) {
   // Phase 61: die Zellenzahl wurde hier nur in k.batt.cells gespiegelt, das
   // niemand las -- die Per-Zellen-Spannung rechnet der ESP. Feld entfernt.
   const st = doc.getElementById('espSendStatus');
-  if (st) st.textContent = '✓ Vom Kart bestätigt ' + logTime();
+  if (st) st.textContent = 'Vom Kart bestätigt ' + logTime();
 }
 
 export { ESP_CFG_FIELDS, applyEspConfigAck };

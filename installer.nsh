@@ -1,24 +1,12 @@
 ; ============================================================
 ;  RasiCross Telemetry – Custom NSIS Installer Script
-;  Installiert CH340 + CP2102 USB-Treiber automatisch
+;  Installiert den CP210x-USB-Treiber (Silicon Labs) automatisch.
+;  Ein CH340-Treiber wird nicht mitgeliefert -- Boards mit CH340 brauchen
+;  den Treiber vom Hersteller (Windows 10/11 bringt ihn meist schon mit).
 ; ============================================================
 
 !macro customInstall
   DetailPrint "Installiere ESP32 USB-Treiber..."
-
-  ; ── CH340 / CH341 Treiber ────────────────────────────────
-  IfFileExists "$INSTDIR\resources\drivers\CH341SER.EXE" ch340_found ch340_skip
-  ch340_found:
-    DetailPrint "  › CH340/CH341 Treiber wird installiert..."
-    ExecWait '"$INSTDIR\resources\drivers\CH341SER.EXE" /S' $0
-    IntCmp $0 0 ch340_ok ch340_ok ch340_fail
-    ch340_ok:
-      DetailPrint "  ✓ CH340 Treiber installiert (Code: $0)"
-      Goto ch340_done
-    ch340_fail:
-      DetailPrint "  ! CH340 Treiber: Fehlercode $0 (evtl. bereits vorhanden)"
-  ch340_skip:
-  ch340_done:
 
   ; ── CP2102 / CP2104 Treiber (Silicon Labs) ───────────────
   IfFileExists "$INSTDIR\resources\drivers\CP210xVCPInstaller_x64.exe" cp_found cp_skip

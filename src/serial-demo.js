@@ -6,7 +6,7 @@
 // ============================================================
 import { gpsDist, headingFromPoints } from './geo.js';
 import { state, $, uid, esc, setText, rcAlert, rcToast, saveDataDebounced,
-         kartFor, activeKart, processTelemetry } from './rasicross.js';
+         kartFor, activeKart, processTelemetry, bridgeSend } from './rasicross.js';
 import { activeRace, endRace, raceValidLaps, renderRaces, startRace } from './races.js';
 import { calcAutoSectors, onGpsUpdate, updateBounds, updateSectorPanel } from './track.js';
 import { drawTrack } from './map-draw.js';
@@ -14,6 +14,8 @@ import { renderDrivers, renderDriverOptions } from './laps-drivers.js';
 import ConnUi from './conn-ui.js';
 import ConnHealth from './conn-health.js';
 import RasiKartBar from './kart-bar.js';
+import KartRegistry from './kart-registry.js';
+import RasiFrame from './frame.js';
 
 // 19. SERIAL / DEMO
 // ============================================================
@@ -52,29 +54,11 @@ async function connectSerial(opts) {
       if (!path) { await listSerialPorts(); path = $('serialPortSelect').value; }
       if (!path) return rcAlert('Bitte COM-Port wählen.');
       await window.rasiSerial.open(path, state.serial.baud);
-      window.rasiSerial.onLine(line => handleSerialLine(line));
-      window.rasiSerial.onClose(() => onSerialClose());
-      window.rasiSerial.onError?.(msg => onSerialError(msg));
-      state.serial.connected = true;
-      state.serial.portName = path;
-      state.serial.lastPath = path;
-      state.serial.dropped = false;
-      state.serial.autoConnected = _auto;
+      _onPortOpened(path, _auto);
       // Phase 56: letzten Port + Baud persistieren -> Auto-Connect beim Start
       state.settings.serialLastPath = path;
       state.settings.serialLastBaud = state.serial.baud;
       saveDataDebounced();
-      // Nach await frisch aufloesen -- der aktive Kart kann waehrend des
-      // Verbindungsaufbaus gewechselt worden sein (Fassaden-Semantik: Read-Zeit).
-      activeKart().connection.source = 'serial';
-      $('connectBtn').textContent = 'USB trennen';
-      $('connectBtn').className = 'btn danger w100';
-      $('serialConnectBtn').textContent = 'Trennen';
-      // Request status (Bridge-Ebene, nicht kart-geroutet)
-      setTimeout(() => { try { window.rasiSerial.writeLine(JSON.stringify({ type: 'request_status' })); } catch {} }, 800);
-      // Ist-Config vom Kart anfragen -> config_ack fuellt das ESP-Formular
-      // (an den ausgewaehlten Kart routen via target_mac)
-      setTimeout(() => { try { window.rasiBridgeSend({ type: 'config_get' }); } catch {} }, 1600);
     } else if ('serial' in navigator) {
       const port = await navigator.serial.requestPort();
       await port.open({ baudRate: state.serial.baud });
@@ -101,6 +85,32 @@ async function connectSerial(opts) {
       rcAlert('Verbindung fehlgeschlagen:\n' + (e?.message || e), 'Fehler');
     }
   }
+}
+// Einrichtung nach erfolgreichem Oeffnen (Electron) -- EIN Weg fuer das
+// Verbinden von Hand und den Auto-Reconnect. Vorher fehlten beim Reconnect
+// der Fehler-Callback, die Beschriftung von "Trennen" und die Status-/
+// Config-Abfrage an Bridge und Kart.
+function _onPortOpened(path, auto) {
+  window.rasiSerial.onLine(line => handleSerialLine(line));
+  window.rasiSerial.onClose(() => onSerialClose());
+  window.rasiSerial.onError?.(msg => onSerialError(msg));
+  state.serial.connected = true;
+  state.serial.portName = path;
+  state.serial.lastPath = path;
+  state.serial.dropped = false;
+  state.serial.autoConnected = !!auto;
+  state.serial.reconnectAttempts = 0;
+  // Nach await frisch aufloesen -- der aktive Kart kann waehrend des
+  // Verbindungsaufbaus gewechselt worden sein (Fassaden-Semantik: Read-Zeit).
+  activeKart().connection.source = 'serial';
+  $('connectBtn').textContent = 'USB trennen';
+  $('connectBtn').className = 'btn danger w100';
+  $('serialConnectBtn').textContent = 'Trennen';
+  // Request status (Bridge-Ebene, nicht kart-geroutet)
+  setTimeout(() => { try { window.rasiSerial.writeLine(JSON.stringify({ type: 'request_status' })); } catch {} }, 800);
+  // Ist-Config vom Kart anfragen -> config_ack fuellt das ESP-Formular
+  // (an den ausgewaehlten Kart routen via target_mac)
+  setTimeout(() => { try { bridgeSend({ type: 'config_get' }); } catch {} }, 1600);
 }
 async function disconnectSerial() {
   stopReconnect();
@@ -156,10 +166,22 @@ function handleSerialLine(line) {
   line = String(line || '').trim();
   if (!line || !line.startsWith('{')) return;
   try {
-    const d = JSON.parse(line);
+    let d = JSON.parse(line);
+    // Kompakt-Zeile der Bridge ({"f":"<Hex-Frame>",...}) in das bekannte
+    // Paket zurueckverwandeln; die alte ausgeschriebene Zeile geht weiter.
+    if (d && typeof d.f === 'string') {
+      d = RasiFrame.expandBridgeLine(d);
+      if (!d) { activeKart().connection.errors++; return; }
+      line = JSON.stringify(d);          // Paket-Log bleibt lesbar
+    }
     ConnUi.pushPacketLog(line);
     processTelemetry(d);
-    if (d.lat && d.lon) onGpsUpdate(d.lat, d.lon);
+    // Nur das aktive Kart speist Scan und Karten-Rahmen (wie in demoTick) --
+    // sonst sprang die gescannte Strecke zwischen den Karts hin und her.
+    if (d.lat && d.lon
+        && (d.from_mac || KartRegistry.DEFAULT_MAC) === (state.activeKartMac || KartRegistry.DEFAULT_MAC)) {
+      onGpsUpdate(d.lat, d.lon);
+    }
   } catch (e) { activeKart().connection.errors++; }
 }
 function scheduleReconnect() {
@@ -173,16 +195,7 @@ function scheduleReconnect() {
     try {
       if (window.rasiSerial && state.serial.lastPath) {
         await window.rasiSerial.open(state.serial.lastPath, state.serial.baud);
-        window.rasiSerial.onLine(line => handleSerialLine(line));
-        window.rasiSerial.onClose(() => onSerialClose());
-        state.serial.connected = true;
-        state.serial.portName = state.serial.lastPath;
-        activeKart().connection.source = 'serial';
-        state.serial.reconnectAttempts = 0;
-        state.serial.dropped = false;
-        state.serial.autoConnected = true;
-        $('connectBtn').textContent = 'USB trennen';
-        $('connectBtn').className = 'btn danger w100';
+        _onPortOpened(state.serial.lastPath, true);
       }
     } catch (e) {
       if (state.serial.autoReconnect) scheduleReconnect();
@@ -223,6 +236,14 @@ const DEMO_KART_DEFS = [
 ];
 function startDemo() {
   if (state.demo.running) return;
+  // Die Demo-Karts wuerden sonst als Nachzuegler in das laufende Rennen
+  // aufgenommen und mit ihm gespeichert -- die Rennwertung waere verfaelscht.
+  const _cur = activeRace();
+  if (_cur && (_cur.status === 'running' || _cur.status === 'paused')) {
+    rcAlert(`Das Rennen „${_cur.name}“ läuft noch. Die Demo lässt sich erst starten, wenn es beendet ist.`,
+      'Rennen läuft');
+    return;
+  }
   if (state.serial.connected) disconnectSerial();
   const k = activeKart();
   state.demo.running = true;
@@ -238,7 +259,6 @@ function startDemo() {
     mac: def.mac, pace: def.pace, rssi: def.rssi,
     angle: -Math.PI / 2 - def.phase, seq: 0, soc: def.soc0,
   }));
-  state.kartMeta = state.kartMeta || {};
   DEMO_KART_DEFS.forEach(def => {
     const dk = kartFor(def.mac);
     // Phase 56b: Demo-Karts sind selbst Demo-Quellen. Vorher blieb ihre
@@ -250,7 +270,6 @@ function startDemo() {
       dk.connection.bridgeMac = 'DE:MO:00:00:00:01';
       dk.connection.kartMac = def.mac;
     }
-    if (!state.kartMeta[def.mac]) state.kartMeta[def.mac] = { name: def.name, color: def.color };
   });
   state.karts.setActive(DEMO_KART_DEFS[0].mac);
   state.activeKartMac = DEMO_KART_DEFS[0].mac;
@@ -268,8 +287,7 @@ function startDemo() {
     renderDriverOptions();
   }
   // Auto-create demo race
-  let r = activeRace();
-  if (!r || (r.status !== 'running' && r.status !== 'paused')) {
+  {
     const demo = {
       id: uid(), name: 'Demo Race', trackId: state.activeTrackId,
       // Zeit-Rennen (30 min): die Restzeit-Box im Live-Tab zaehlt runter
@@ -309,7 +327,9 @@ function stopDemo() {
     if (state.selectedRaceId === r.id) state.selectedRaceId = null;
     renderRaces();
     saveDataDebounced();
-  } else if (r && r.name === 'Demo Race' && (r.status === 'running' || r.status === 'paused')) {
+  } else if (r && r.id === state.demo.autoRaceId && (r.status === 'running' || r.status === 'paused')) {
+    // Nur das selbst angelegte Demo-Rennen beenden -- frueher traf es jedes
+    // Rennen, das zufaellig "Demo Race" hiess.
     endRace(false);
   }
   state.demo.autoRaceId = null;

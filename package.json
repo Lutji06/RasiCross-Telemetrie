@@ -12,17 +12,20 @@
     "test:e2e": "vite build && playwright test",
     "lint": "eslint .",
     "lint:css": "node scripts/check-css-tokens.js",
-    "build": "vite build && electron-builder",
-    "build:win": "vite build && electron-builder --win --x64",
-    "build:mac": "vite build && electron-builder --mac",
-    "build:linux": "vite build && electron-builder --linux",
-    "build-portable": "vite build && electron-builder --win portable --x64"
+    "build": "npm run build:fw && vite build && electron-builder",
+    "build:win": "npm run build:fw && vite build && electron-builder --win --x64",
+    "build:mac": "npm run build:fw && vite build && electron-builder --mac",
+    "build:linux": "npm run build:fw && vite build && electron-builder --linux",
+    "build:fw": "python scripts/build_esp_fw.py",
+    "build-portable": "npm run build:fw && vite build && electron-builder --win portable --x64"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@playwright/test": "^1.63.0",
-    "electron": "^36.0.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.10.0",
     "globals": "^17.11.0",
     "vite": "^8.3.0"
@@ -53,6 +56,10 @@
           "**/*.exe",
           "**/*.EXE"
         ]
+      },
+      {
+        "from": "build/esp-fw/",
+        "to": "esp-fw/"
       }
     ],
     "win": {

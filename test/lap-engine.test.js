@@ -6,7 +6,7 @@ test('module exports all helpers', () => {
   for (const name of ['migrateRace','participantsOf','getOrCreatePart','partOf','flatLaps',
                       'flatValidLaps','flatStints','partValidLaps','bestFromLaps',
                       'commitLap','sectorBestUpdate',
-                      'rankParticipants','leaderReachedTarget','fastestLapHolder',
+                      'rankParticipants','fastestLapHolder',
                       'positionGains','applyDriverChange',
                       'lapClockNow','shiftKartClock']) {
     assert.equal(typeof E[name], 'function', `missing ${name}`);
@@ -153,6 +153,18 @@ test('commitLap marks a lap shorter than minLapMs invalid', () => {
   const res = E.commitLap(part, { now: 5000, lapStart: 0, minLapMs: 10000,
     kartMac: 'AA', sectors: [] });
   assert.equal(res.lap.valid, false);
+  // Eine ungueltige Runde wird nie Bestzeit -- auch nicht als erste Runde.
+  assert.equal(res.isBest, false);
+  assert.equal(part.bestLapMs, null);
+});
+
+test('commitLap: gueltige Runde nach einer ungueltigen wird Bestzeit', () => {
+  const part = { mac: 'AA', laps: [], bestLapMs: null, bestLapNum: null };
+  E.commitLap(part, { now: 5000, lapStart: 0, minLapMs: 10000, kartMac: 'AA' });
+  const res = E.commitLap(part, { now: 50000, lapStart: 5000, minLapMs: 10000, kartMac: 'AA' });
+  assert.equal(res.isBest, true);
+  assert.equal(part.bestLapMs, 45000);
+  assert.equal(part.bestLapNum, 2);
 });
 
 test('rankParticipants orders by valid laps desc with positions', () => {
@@ -217,13 +229,6 @@ test('rankParticipants lapped kart shows lap gap, not distance gap', () => {
 
 test('rankParticipants empty participants returns []', () => {
   assert.deepEqual(E.rankParticipants({ participants: {} }, {}), []);
-});
-
-test('leaderReachedTarget true once leader reaches target laps', () => {
-  const ranked = [{ mac: 'AA', pos: 1, laps: 5 }, { mac: 'BB', pos: 2, laps: 3 }];
-  assert.equal(E.leaderReachedTarget(ranked, 5), true);
-  assert.equal(E.leaderReachedTarget(ranked, 6), false);
-  assert.equal(E.leaderReachedTarget([], 5), false);
 });
 
 test('rankParticipants adds interval (meters) to the car directly ahead', () => {

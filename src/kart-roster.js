@@ -11,6 +11,16 @@
 
   function isDemoMac(mac) { return String(mac || '').indexOf('DE:MO:') === 0; }
 
+  // Form einer MAC, wie Bridge und Demo sie liefern (aa:bb:cc:dd:ee:ff bzw.
+  // DE:MO:RA:SI:00:01). Die MAC wird Schluessel der Registry und landet in
+  // HTML-Attributen -- alles andere von der seriellen Leitung wird verworfen.
+  function isValidMac(mac) {
+    return typeof mac === 'string' && /^[0-9A-Za-z]{2}(:[0-9A-Za-z]{2}){5}$/.test(mac);
+  }
+
+  // Farbe, wie sie der Farbwaehler und die Palette liefern (#rgb .. #rrggbbaa).
+  function isHexColor(c) { return typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c); }
+
   function metaDefaults(idx) {
     const i = Math.max(0, Number(idx) || 0);
     return { name: 'Kart ' + (i + 1), color: PALETTE[i % PALETTE.length], lastSeenAt: null,
@@ -106,8 +116,7 @@
     for (const mac of Object.keys(legacy)) {
       const m = legacy[mac];
       if (!m || typeof m !== 'object' || typeof m.name !== 'string') continue;
-      const color = (typeof m.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(m.color))
-        ? m.color : PALETTE[0];
+      const color = isHexColor(m.color) ? m.color : PALETTE[0];
       map[mac] = { name: m.name, color: color, lastSeenAt: null };
       n++;
     }
@@ -157,6 +166,6 @@
   }
 
   // ESM-Export: Default-Objekt (Konvention der Objekt-Module, Phase 42)
-  export default { PALETTE, isDemoMac, metaDefaults, ensureMeta, mergeDefaultBucket,
+  export default { PALETTE, isDemoMac, isValidMac, isHexColor, metaDefaults, ensureMeta, mergeDefaultBucket,
                    migrateLegacyMeta, rosterMacs, clampServiceH, calDefaults, ackTargetMac,
                    equipDefaults, equipFor, needsEquipDialog, shouldAdoptBridgeKart };

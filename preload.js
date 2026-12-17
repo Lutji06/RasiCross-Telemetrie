@@ -28,12 +28,26 @@ contextBridge.exposeInMainWorld("rasiKart", {
   clearKartModel: ()      => ipcRenderer.invoke("rasi-kart:clear"),
 });
 
+contextBridge.exposeInMainWorld("rasiFirmware", {
+  manifest: (device) => ipcRenderer.invoke("rasi-fw:manifest", device),
+  files:    (device) => ipcRenderer.invoke("rasi-fw:files", device),
+});
+
 contextBridge.exposeInMainWorld("rasiUpdate", {
   check:    () => ipcRenderer.invoke("rasi-update:check"),
   install:  () => ipcRenderer.invoke("rasi-update:install"),
   version:  () => ipcRenderer.invoke("rasi-update:version"),
   // Ersetzt den Callback (wie onLine/onProgress) statt Listener zu stapeln
   onStatus: (cb) => { updateStatusCb = typeof cb === "function" ? cb : null; },
+});
+
+// Datenspeicher als Datei im Nutzerprofil. Bewusst synchron: gespeichert
+// wird auch im beforeunload und beim Beenden -- ein asynchroner Aufruf
+// kaeme dort nicht mehr sicher an.
+contextBridge.exposeInMainWorld("rasiStore", {
+  load:  ()     => ipcRenderer.sendSync("rasi-store:load"),
+  save:  (json) => ipcRenderer.sendSync("rasi-store:save", String(json)),
+  clear: ()     => ipcRenderer.sendSync("rasi-store:clear"),
 });
 
 contextBridge.exposeInMainWorld("rasiPower", {

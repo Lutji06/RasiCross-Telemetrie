@@ -124,3 +124,8 @@ test('reconnectDelayMs gibt nie auf', () => {
 test('reconnectDelayMs verkraftet Muell-Eingaben', () => {
   for (const n of [0, -5, undefined, NaN, 'x']) assert.equal(CH.reconnectDelayMs(n), 2100);
 });
+
+test('classifyKart: laufendes Software-Update schlaegt offline', () => {
+  assert.deepEqual(C({ now: 10000, lastPacketAt: 0, updating: true }),
+    { level: 'warn', hints: ['Software-Update läuft — das Kart sendet danach wieder.'] });
+});

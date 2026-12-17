@@ -237,6 +237,25 @@ def battery_warn(vcell, warn_v, crit_v):
     return 0
 
 
+# Unter dieser Zellspannung haengt kein Akku am Teiler: ein offener
+# ADC-Pin misst Rauschen nahe 0 V. Ohne diese Grenze meldete ein Kart ohne
+# verdrahteten Teiler "Akku kritisch" samt Warnton.
+BATT_PRESENT_MIN_CELL_V = 2.5
+
+
+def battery_connected(vcell, min_v=BATT_PRESENT_MIN_CELL_V):
+    """True, wenn die gemessene Zellspannung zu einem angeschlossenen Akku
+    passt. False bei offenem Pin, nicht-numerischen Werten oder NaN."""
+    try:
+        v = float(vcell)
+        m = float(min_v)
+    except (TypeError, ValueError):
+        return False
+    if not (v == v):          # NaN
+        return False
+    return v >= m
+
+
 # ---- IMU (MPU-9250) --------------------------------------------------------
 # Reine Umrechnung der Chip-Temperatur. Den Rohwert (TEMP_OUT, Reg 0x41)
 # liest der MPU-Treiber; hier nur die testbare Kennlinie.

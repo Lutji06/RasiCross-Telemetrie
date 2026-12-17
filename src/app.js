@@ -1,6 +1,19 @@
 // Styles zuerst (Phase 49): reiner CSS-Import, fuehrt kein JS aus.
 // Die Regel "app-init.js MUSS erster Import sein" (unten) betrifft
 // nur Module mit Ausfuehrungsreihenfolge.
+// Schriften liegen im Build (Fontsource) statt bei Google Fonts: kein
+// Abruf beim Start (Datenschutz -- die IP ging an Google), und sie fehlen
+// auch offline an der Strecke nicht.
+import '@fontsource/dm-sans/400.css';
+import '@fontsource/dm-sans/500.css';
+import '@fontsource/dm-sans/600.css';
+import '@fontsource/dm-sans/700.css';
+import '@fontsource/dm-sans/800.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
+import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource/jetbrains-mono/800.css';
 import './styles/index.css';
 // RasiCross Entry (Phase 42): laedt alle Module in der Reihenfolge der
 // frueheren <script>-Tags. app-init.js bootet sich beim Import selbst
@@ -45,7 +58,8 @@ import './karts-page.js';
 import './kart-settings-window.js';
 
 import { state, saveData, activeKart,
-         updateKartMeta, kartRosterMacs, rcAlert, rcConfirm } from './rasicross.js';
+         updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor,
+         processTelemetry, rcAlert, rcConfirm } from './rasicross.js';
 import { activeRace, toggleRaceRun, endRace } from './races.js';
 
 // Quit-Pfad: main.js before-quit ruft saveData() per executeJavaScript --
@@ -54,7 +68,8 @@ window.saveData = saveData;
 // Explizite Test-Bruecke fuer die Playwright-Smoke-Suite (Phase 41).
 window.RasiTest = {
   state, activeKart,
-  updateKartMeta, kartRosterMacs,
+  updateKartMeta, kartRosterMacs, kartCalFor, kartEngineFor,
+  processTelemetry,
   activeRace, toggleRaceRun, endRace,
   // Dialog-Trigger fuer die Screenshot-Suite (Phase 50): oeffnen das
   // echte Overlay deterministisch, ohne UI-Klickpfade zu koppeln.

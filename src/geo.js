@@ -1,11 +1,8 @@
 'use strict';
 // ============================================================
 //  geo.js — pure lap/geo/format helpers (RasiCross)
-//  Single source of truth. Loaded as a classic <script> BEFORE
-//  rasicross.js (assigns the same global names the app already
-//  uses, so call sites are unchanged) and as a CommonJS module
-//  for node:test. Dependency-free. No DOM, no globals besides
-//  the explicit assignments at the bottom.
+//  Single source of truth. ES-Modul (Vite-Build und node:test).
+//  Dependency-free. No DOM, no globals.
 // ============================================================
 
 function fmtMs(ms) {
@@ -67,9 +64,6 @@ function segmentCrossFraction(a1, a2, b1, b2) {
   const u = ((b1.lon - a1.lon) * (a2.lat - a1.lat) - (b1.lat - a1.lat) * (a2.lon - a1.lon)) / d;
   return (t >= 0 && t <= 1 && u >= 0 && u <= 1) ? t : null;
 }
-function segmentsCross(a1, a2, b1, b2) {
-  return segmentCrossFraction(a1, a2, b1, b2) != null;
-}
 // Zeitnahme: Zeitpunkt der Linien-Durchfahrt zwischen zwei GPS-Punkten.
 // Ohne das zaehlt die Durchfahrt erst, wenn das Paket NACH der Linie
 // ankommt -- jede Rundenzeit laege bis zu einem Paket-Abstand daneben.
@@ -80,9 +74,14 @@ function segmentsCross(a1, a2, b1, b2) {
 //   lastAt  wann Punkt A zuletzt gemeldet wurde
 // Stand das Kart oder fehlte das GPS laenger als maxGapMs, ist firstAt kein
 // brauchbarer Bezug mehr -- dann zaehlt nur das letzte Paket-Intervall.
+// Die Grenze muss ueber dem GPS-Intervall liegen: NMEA-Module ohne
+// 5-Hz-Umstellung liefern 1 Hz (1000 ms + Zittern). Mit den frueheren
+// 400 ms fiel die Interpolation dort immer auf das 80-ms-Paketfenster
+// zurueck, und die Rundenzeit lag weiter bis zu ~1 s daneben.
+const CROSSING_MAX_GAP_MS = 1500;
 function crossingTimeMs(frac, now, firstAt, lastAt, maxGapMs) {
   if (typeof frac !== 'number' || !isFinite(frac) || lastAt == null) return now;
-  const gap = maxGapMs != null ? maxGapMs : 400;
+  const gap = maxGapMs != null ? maxGapMs : CROSSING_MAX_GAP_MS;
   let base = (firstAt != null && now - firstAt <= gap) ? firstAt : lastAt;
   if (base > now) base = now;
   const f = Math.max(0, Math.min(1, frac));
@@ -216,7 +215,7 @@ function nearestTraceDelta(bestTrace, cur) {
 export {
   fmtMs, fmtClock, fmtDelta,
   gpsDist, traceDistanceM,
-  headingFromPoints, segmentsCross, segmentCrossFraction, crossingTimeMs,
+  headingFromPoints, segmentCrossFraction, crossingTimeMs,
   crossingDirectionOk, lineEndpointsFromGate,
   ghostPointAt,
   declutterLabels,
