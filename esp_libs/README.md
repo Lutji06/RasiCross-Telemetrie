@@ -35,7 +35,7 @@ esptool.py --port COM3 --baud 460800 write_flash 0x1000 esp32-xxx.bin
 
 Download: https://micropython.org/download/ESP32_GENERIC/
 
-**Wichtig: genau MicroPython 1.28** — die Update-Pakete sind mit `mpy-cross` 1.28 gebaut und laufen nur auf dieser Grundfirmware. `scripts/esp_install.py` prüft die Version auf dem Gerät und bricht mit einem Hinweis ab, wenn sie nicht passt.
+**Wichtig: genau MicroPython 1.29** — die Update-Pakete sind mit `mpy-cross` 1.29 gebaut und laufen nur auf dieser Grundfirmware. `scripts/esp_install.py` prüft die Version auf dem Gerät und bricht mit einem Hinweis ab, wenn sie nicht passt.
 
 ### 2. Programme bauen (`npm run build:fw`, kompiliert mit mpy-cross)
 
@@ -48,7 +48,7 @@ Watchdog-Bootschleife. Vorkompiliertes Bytecode (`.mpy`) braucht beim
 Laden nur einen Bruchteil des RAMs und umgeht das Problem komplett.
 
 Das übernimmt jetzt der Build: `npm run build:fw` kompiliert alle Dateien
-mit `mpy-cross` (genau Version 1.28, passend zur MicroPython-Grundfirmware)
+mit `mpy-cross` (genau Version 1.29, passend zur MicroPython-Grundfirmware)
 und legt je Gerät ein Paket ab:
 
 - `build/esp-fw/sender/` und `build/esp-fw/bridge/` (je `manifest.json` + `.mpy`-Dateien)
@@ -60,7 +60,7 @@ Voraussetzung: Python mit `mpy-cross` (in genau dieser Version) und `mpremote`,
 im Projekt-Wurzelverzeichnis ein `npm install`.
 
 ```bash
-pip install mpy-cross==1.28.0.post2 mpremote
+pip install mpy-cross==1.29.0.post2 mpremote
 npm run build:fw
 python scripts/esp_install.py bridge COM4
 python scripts/esp_install.py sender COM3
@@ -71,7 +71,7 @@ Das Skript arbeitet per `mpremote`: Zuerst benennt es das laufende
 Installation kein Programm und kein Watchdog. Eine `boot.py`, die selbst Code
 startet, wird ebenso als `boot_prev.py` geparkt (sonst käme der Bootlader in
 `main.py` nie zum Zug); die `boot.py` ab Werk enthält nur Kommentare und bleibt. Dann prüft es, ob auf dem Gerät
-MicroPython 1.28 läuft, und bricht sonst ab. In einer einzigen Sitzung löscht
+MicroPython 1.29 läuft, und bricht sonst ab. In einer einzigen Sitzung löscht
 es alte `.py`-Dateien (eine `x.py` hätte beim Import Vorrang vor `x.mpy`, auch
 `app.py`) sowie Reste früherer Updates (`ota_state`, `ota_new/`, `ota_old/`),
 kopiert die Paketdateien und `ota_manifest.json` (die Paket-Kennung),
