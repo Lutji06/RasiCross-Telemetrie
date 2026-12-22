@@ -4,7 +4,7 @@
 //  rasicross.js (kart3dIsReady/kart3dTickDt-Accessoren, da ESM-Importe
 //  nicht beschreibbar sind). Nur Deklarationen auf Top-Level.
 // ============================================================
-import { state, $, css, dpr, elSize, activeKart, kart3dIsReady, kart3dTickDt } from './rasicross.js';
+import { state, $, css, dpr, elSize, activeKart, kart3dIsReady, kart3dTickDt, syncKart3dVehicle } from './rasicross.js';
 import RasiKart3D from './karts3d.js';
 import RasiSpring from './spring.js';
 
@@ -74,6 +74,7 @@ function renderGauges() {
   if (state.settings.gView === '3d' && kart3dIsReady()) {
     const now = performance.now();
     const dtMs = kart3dTickDt(now);
+    syncKart3dVehicle();
     RasiKart3D.update({
       gx: k.display.gxLerp,
       gy: k.display.gyLerp,

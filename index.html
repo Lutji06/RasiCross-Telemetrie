@@ -252,9 +252,13 @@
 
       <!-- G-Meter / 3D Kart Toggle -->
       <div class="pw-module pw-g3d">
-        <div class="g-view-toggle" id="gViewToggle">
-          <button type="button" data-view="2d" class="active">2D</button>
-          <button type="button" data-view="3d">3D</button>
+        <div class="g-view-bar">
+          <div class="g-view-toggle" id="gViewToggle">
+            <button type="button" data-view="2d" class="active">2D</button>
+            <button type="button" data-view="3d">3D</button>
+          </div>
+          <!-- Fahrzeug des aktiven Karts, nur in der 3D-Ansicht (kart-vehicle.js) -->
+          <div class="g-view-toggle hidden" id="gVehicleToggle" role="group" aria-label="Fahrzeug"></div>
         </div>
         <canvas id="gMeterCanvas"></canvas>
         <canvas id="gMeter3dCanvas" class="hidden"></canvas>
@@ -930,9 +934,10 @@
         <header class="settings-group-head">
           <div><h2 class="settings-group-title">3D-Modell</h2><p class="settings-group-sub">Kart-Viewer</p></div>
         </header>
-        <p class="settings-block-note">Eigenes 3D-Modell (.glb / .gltf, max 10 MB). Vorderachse → +X, oben → +Y; wird automatisch eingepasst.</p>
+        <p class="settings-block-note">RasiCross oder CrossKart stellst du je Kart um: im Live-Tab neben „3D" oder im Einstellungsfenster des Karts.</p>
+        <p class="settings-block-note">Ein eigenes 3D-Modell (.glb / .gltf, max 10 MB) ersetzt beide. Vorderachse → +X, oben → +Y; wird automatisch eingepasst.</p>
         <div class="row" style="margin-bottom:14px">
-          <div class="stat"><div class="t">Aktuell</div><div class="n" id="kartModelName">Standard (Primitive)</div></div>
+          <div class="stat"><div class="t">Aktuell</div><div class="n" id="kartModelName">Fahrzeug des Karts</div></div>
         </div>
         <div class="row" style="gap:8px;margin-bottom:14px">
           <label class="btn primary" style="flex:1;cursor:pointer;text-align:center">
@@ -941,7 +946,7 @@
           </label>
           <button class="btn ghost" id="kartModelResetBtn" style="flex:0 0 auto">Zurücksetzen</button>
         </div>
-        <div class="stat" style="margin-bottom:8px"><div class="t">Ausrichtung (Heading)</div></div>
+        <div class="stat" style="margin-bottom:8px"><div class="t">Ausrichtung des eigenen Modells</div></div>
         <div class="g-view-toggle" id="kartModelYawToggle" style="display:flex;width:100%">
           <button type="button" data-yaw="0" class="active" style="flex:1">0°</button>
           <button type="button" data-yaw="90" style="flex:1">90°</button>

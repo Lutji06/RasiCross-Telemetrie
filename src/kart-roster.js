@@ -40,6 +40,17 @@
     };
   }
 
+  // Fahrzeugtyp je Kart: bestimmt das Modell im 3D-Viewer. Alt-Metas ohne
+  // das Feld und unbekannte Werte gelten als RasiCross (erster Eintrag).
+  const VEHICLES = Object.freeze([
+    Object.freeze({ id: 'rasicross', label: 'RasiCross' }),
+    Object.freeze({ id: 'crosskart', label: 'CrossKart' }),
+  ]);
+  function vehicleFor(meta) {
+    const v = meta && meta.vehicle;
+    return VEHICLES.some((x) => x.id === v) ? v : VEHICLES[0].id;
+  }
+
   // Erst-Verbindungs-Dialog nur fuer echte, unbestaetigte Karts —
   // nie Demo (DE:MO:*), nie der default-Platzhalter-Bucket.
   function needsEquipDialog(meta, mac) {
@@ -168,4 +179,5 @@
   // ESM-Export: Default-Objekt (Konvention der Objekt-Module, Phase 42)
   export default { PALETTE, isDemoMac, isValidMac, isHexColor, metaDefaults, ensureMeta, mergeDefaultBucket,
                    migrateLegacyMeta, rosterMacs, clampServiceH, calDefaults, ackTargetMac,
-                   equipDefaults, equipFor, needsEquipDialog, shouldAdoptBridgeKart };
+                   equipDefaults, equipFor, needsEquipDialog, shouldAdoptBridgeKart,
+                   VEHICLES, vehicleFor };

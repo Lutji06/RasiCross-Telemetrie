@@ -4,7 +4,9 @@
 // ============================================================
 
 import RasiKart3D from './karts3d.js';
-import { state, saveData } from './store.js';
+import RasiKartRoster from './kart-roster.js';
+import { state, saveData, kartMetaPeek, updateKartMeta } from './store.js';
+import { mountVehicleToggle, showVehicle } from './kart-vehicle.js';
 import { $, rcToast, rcConfirm } from './rasicross.js';
 
 // 3D-Viewer instance state (single global; rAF lifecycle managed by start/stop).
@@ -40,6 +42,7 @@ function initGViewToggle() {
     }
   }
 
+  mountVehicleToggle($('gVehicleToggle'), (vehicle) => updateKartMeta(_vehicleMac(), { vehicle }));
   applyGView(state.settings.gView || '2d');
 
   wrap.querySelectorAll('button').forEach((btn) => {
@@ -66,6 +69,7 @@ function applyGView(view) {
   const is3d = (view === '3d') && _kart3dReady;
   c2d.classList.toggle('hidden', is3d);
   c3d.classList.toggle('hidden', !is3d);
+  $('gVehicleToggle').classList.toggle('hidden', !is3d);
   wrap.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('active', b.getAttribute('data-view') === (is3d ? '3d' : '2d'));
   });
@@ -75,6 +79,25 @@ function applyGView(view) {
   } else {
     RasiKart3D.stop();
   }
+}
+
+// Ohne verbundenes Kart gilt die Wahl fuer den Platzhalter dieser Sitzung.
+function _vehicleMac() { return state.karts.activeMac() || 'default'; }
+
+// Fahrzeug und Farbe des aktiven Karts an Viewer und Schalter geben. Laeuft
+// pro Bild (gauges.js): Kart-Wechsel und Aenderungen im Kart-Fenster kommen
+// damit von selbst an.
+function syncKart3dVehicle() {
+  const meta = kartMetaPeek(_vehicleMac());
+  const vehicle = RasiKartRoster.vehicleFor(meta);
+  RasiKart3D.setVehicle(vehicle, meta && meta.color);
+  const wrap = $('gVehicleToggle');
+  showVehicle(wrap, vehicle);
+  const custom = RasiKart3D.shownModel() === 'custom';
+  if (wrap.classList.contains('locked') === custom) return;
+  wrap.classList.toggle('locked', custom);
+  wrap.title = custom ? 'Eigenes 3D-Modell aktiv. Zurücksetzen unter Einstellungen → 3D-Modell.' : '';
+  wrap.querySelectorAll('button').forEach((btn) => { btn.disabled = custom; });
 }
 
 function initKartModelUploader() {
@@ -113,7 +136,7 @@ function initKartModelUploader() {
         });
       }
     });
-  }).catch(() => { /* IPC not ready, leave primitive */ });
+  }).catch(() => { /* IPC not ready, keep the built-in vehicle */ });
 
   // File-input change handler.
   file.addEventListener('change', async (e) => {
@@ -136,7 +159,7 @@ function initKartModelUploader() {
     }
     const loadRes = await RasiKart3D.loadCustomModel(buf, Number(state.settings.kartModelYaw) || 0);
     if (!loadRes || !loadRes.ok) {
-      rcToast('Modell-Datei beschädigt — Standard bleibt aktiv');
+      rcToast('Modell-Datei beschädigt — bisheriges Modell bleibt aktiv');
       window.rasiKart.clearKartModel().catch(() => { /* best-effort cleanup */ });
       return;
     }
@@ -159,18 +182,18 @@ function initKartModelUploader() {
 
   // Reset-button handler.
   resetB.addEventListener('click', async () => {
-    const yes = await rcConfirm('Eigenes Modell auf Standard zurücksetzen?', 'Zurücksetzen', 'Zurücksetzen', true);
+    const yes = await rcConfirm('Eigenes Modell entfernen und wieder das Fahrzeug des Karts zeigen?', 'Zurücksetzen', 'Zurücksetzen', true);
     if (!yes) return;
     await window.rasiKart.clearKartModel();
-    RasiKart3D.resetToPrimitive();
+    RasiKart3D.resetToVehicle();
     state.settings.kartModelYaw = 0;
     saveData();
-    name.textContent = 'Standard (Primitive)';
+    name.textContent = 'Fahrzeug des Karts';
     yawWrap.querySelectorAll('button').forEach((b) => {
       b.classList.toggle('active', Number(b.getAttribute('data-yaw')) === 0);
     });
-    rcToast('Auf Standard zurückgesetzt');
+    rcToast('Eigenes Modell entfernt');
   });
 }
 
-export { kart3dIsReady, kart3dTickDt, initGViewToggle, initKartModelUploader };
+export { kart3dIsReady, kart3dTickDt, syncKart3dVehicle, initGViewToggle, initKartModelUploader };

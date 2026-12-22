@@ -39,7 +39,7 @@ import './tile-renderer.js';
 import './dom-targets.js';
 import './settings.js';
 import './engine.js';
-import './karts3d.js';
+import RasiKart3D from './karts3d.js';
 import './map-draw.js';
 import './races.js';
 import './serial-demo.js';
@@ -74,4 +74,6 @@ window.RasiTest = {
   // Dialog-Trigger fuer die Screenshot-Suite (Phase 50): oeffnen das
   // echte Overlay deterministisch, ohne UI-Klickpfade zu koppeln.
   rcAlert, rcConfirm,
+  // Was der 3D-Viewer gerade wirklich zeigt (e2e/kart3d.spec.js).
+  kart3dModel: () => RasiKart3D.shownModel(),
 };

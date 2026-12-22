@@ -19,6 +19,7 @@ import { equipSectionMarkup, bindEquipSection, refreshEquipSection,
 import { drawGMeter } from './gauges.js';
 import RasiEngine from './engine.js';
 import RasiKartRoster from './kart-roster.js';
+import { mountVehicleToggle, showVehicle } from './kart-vehicle.js';
 import RasiKartBar from './kart-bar.js';
 import KartRegistry from './kart-registry.js';
 import { renderKartsTab, forgetKart } from './karts-page.js';
@@ -62,11 +63,15 @@ function _markup() {
   return '<div class="pw-library" style="margin:0">'
     + '<section class="settings-group active" id="kartIdPanel">'
     +   '<header class="settings-group-head">'
-    +     '<div><h2 class="settings-group-title">Identität</h2><p class="settings-group-sub">Name &amp; Farbe</p></div>'
+    +     '<div><h2 class="settings-group-title">Identität</h2><p class="settings-group-sub">Name, Fahrzeug &amp; Farbe</p></div>'
     +   '</header>'
     +   '<div class="settings-row">'
     +     '<div class="settings-row-label"><span class="settings-row-name">Name</span><span class="settings-row-desc">Anzeige in Chip-Leiste, Karten und Rennen</span></div>'
     +     '<input type="text" id="kartName" maxlength="20">'
+    +   '</div>'
+    +   '<div class="settings-row">'
+    +     '<div class="settings-row-label"><span class="settings-row-name">Fahrzeug</span><span class="settings-row-desc">Modell in der 3D-Ansicht</span></div>'
+    +     '<div class="g-view-toggle" id="kartVehicle" role="group" aria-label="Fahrzeug"></div>'
     +   '</div>'
     +   '<div class="settings-row">'
     +     '<div class="settings-row-label"><span class="settings-row-name">Farbe</span><span class="settings-row-desc">Frei wählbar — Schnellwahl darunter</span></div>'
@@ -188,6 +193,11 @@ function _bindHandlers(r) {
     renderKartsTab();
     r.doc.title = kartMetaFor(r.mac, _kartIdx(r.mac)).name + ' — Einstellungen';
   };
+  const vehicle = _el(r, 'kartVehicle');
+  mountVehicleToggle(vehicle, (v) => {
+    updateKartMeta(r.mac, { vehicle: v });
+    showVehicle(vehicle, v);
+  });
   const col = _el(r, 'kartColor');
   col.oninput = () => {
     updateKartMeta(r.mac, { color: col.value });
@@ -441,6 +451,7 @@ function _refreshWin(r) {
     }
     _renderPalette(r);
   }
+  showVehicle(_el(r, 'kartVehicle'), RasiKartRoster.vehicleFor(m));
   refreshEquipSection(r);
   refreshOtaSection(r);
   _renderCal(r, typing);

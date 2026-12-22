@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import K from '../src/karts3d.js';
 
 const close = (a, b, eps) => Math.abs(a - b) <= (eps == null ? 1e-9 : eps);
@@ -156,4 +157,107 @@ test('driftArrowSpec: dirSign folgt dem Vorzeichen der Gierrate', () => {
   assert.equal(K.driftArrowSpec('counter', 1.5, -5).dirSign, -1);
   assert.equal(K.driftArrowSpec('counter', 1.5, 5).dirSign, 1);
   assert.equal(K.driftArrowSpec('counter', 1.5, 5).color, 0xff5470);
+});
+
+// -- Fahrzeug-Lage --
+// Modelle schauen nach +X (rechts = +Z). Messpunkte am Modell, danach wird
+// in Weltkoordinaten geprueft: vorne = -Z, rechts = +X, oben = +Y.
+const deg = (d) => d * Math.PI / 180;
+
+function rigWith(object, headingDeg) {
+  const rig = K.createRig();
+  K.setRigModel(rig, object, headingDeg || 0);
+  return rig;
+}
+
+// Flaches Kreuz: Spitze vorne/hinten/rechts/links, liegt auf dem Boden.
+function cross() {
+  const g = new THREE.Group();
+  const at = {};
+  for (const [name, x, z] of [['front', 1, 0], ['rear', -1, 0], ['right', 0, 1], ['left', 0, -1]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01));
+    m.position.set(x, 0.005, z);
+    g.add(m);
+    at[name] = m;
+  }
+  return { g, at };
+}
+
+function worldPos(rig, obj) {
+  rig.yaw.updateMatrixWorld(true);
+  return obj.getWorldPosition(new THREE.Vector3());
+}
+
+test('Lage: Beschleunigen hebt die Nase, rechts und links bleiben gleich hoch', () => {
+  const { g, at } = cross();
+  const rig = rigWith(g);
+  K.poseRig(rig, K.pitchFromG(0.5, 0, 1), 0, 0);
+  assert.ok(worldPos(rig, at.front).y > worldPos(rig, at.rear).y + 0.5);
+  assert.ok(close(worldPos(rig, at.right).y, worldPos(rig, at.left).y, 1e-6));
+});
+
+test('Lage: positiver Rollwinkel senkt die rechte Seite (wie der 2D-Horizont)', () => {
+  const { g, at } = cross();
+  const rig = rigWith(g);
+  K.poseRig(rig, 0, 0, deg(30));
+  assert.ok(worldPos(rig, at.right).y < worldPos(rig, at.left).y - 0.5);
+  assert.ok(close(worldPos(rig, at.front).y, worldPos(rig, at.rear).y, 1e-6));
+});
+
+test('Lage: die Front zeigt in Ruhe nach -Z und dreht bei positiver Gierrate nach links', () => {
+  const { g, at } = cross();
+  const rig = rigWith(g);
+  K.poseRig(rig, 0, 0, 0);
+  assert.ok(close(worldPos(rig, at.front).z, -1, 1e-6));
+  K.poseRig(rig, 0, deg(90), 0);
+  assert.ok(close(worldPos(rig, at.front).x, -1, 1e-6));   // rechts ist +X
+});
+
+test('Lage: auch nach einer halben Drehung hebt Beschleunigen die Nase', () => {
+  const { g, at } = cross();
+  const rig = rigWith(g);
+  K.poseRig(rig, deg(20), deg(180), 0);
+  assert.ok(worldPos(rig, at.front).y > worldPos(rig, at.rear).y + 0.5);
+});
+
+test('Ausrichtung: ein quer hochgeladenes Modell nickt nach der Korrektur laengs', () => {
+  // Front des Modells liegt auf +Z statt +X; 90 Grad drehen sie nach vorne.
+  const { g, at } = cross();
+  const rig = rigWith(g, 90);
+  K.poseRig(rig, deg(20), 0, 0);
+  assert.ok(close(worldPos(rig, at.right).z, -Math.cos(deg(20)), 0.01));   // 'right' = +Z, ist jetzt vorne
+  assert.ok(worldPos(rig, at.right).y > worldPos(rig, at.left).y + 0.5);
+});
+
+test('G-Pfeil: vorwaerts im Kart-Rahmen bleibt vorwaerts, wenn das Kart gedreht steht', () => {
+  const { g, at } = cross();
+  const rig = rigWith(g);
+  const tip = new THREE.Object3D();
+  tip.position.set(0, 0, -1);
+  rig.yaw.add(tip);                       // so haengen G- und Drift-Pfeil
+  K.poseRig(rig, 0, deg(130), 0);
+  const a = worldPos(rig, tip), b = worldPos(rig, at.front);
+  assert.ok(close(a.x, b.x, 0.01) && close(a.z, b.z, 0.01), `Pfeil ${a.x},${a.z} vs Front ${b.x},${b.z}`);
+});
+
+function lowestY(rig) {
+  rig.yaw.updateMatrixWorld(true);
+  let min = Infinity;
+  const v = new THREE.Vector3();
+  rig.model.traverse((o) => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) min = Math.min(min, v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y);
+  });
+  return min;
+}
+
+test('Bodenkontakt: gekippt taucht das Kart nicht ein und schwebt nicht', () => {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1.2));
+  box.position.y = 0.5;
+  const rig = rigWith(box);
+  for (const [pitch, roll] of [[0, 0], [25, 0], [-25, 0], [0, 40], [10, -60], [0, 90], [0, 180]]) {
+    K.poseRig(rig, deg(pitch), deg(77), deg(roll));
+    assert.ok(Math.abs(lowestY(rig)) < 1e-6, `Nick ${pitch} Roll ${roll}: tiefster Punkt ${lowestY(rig)}`);
+  }
 });
