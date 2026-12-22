@@ -8,7 +8,7 @@ import { fmtClock, fmtMs, nearestTraceDelta } from './geo.js';
 import { state, $, css, dpr, elSize, esc, setText, setTextShared, setHtmlShared, activeKart } from './rasicross.js';
 import { activeRace, activePart, raceElapsedMs, lapClockNow, endRace } from './races.js';
 import { drawTrack, resizeCanvases } from './map-draw.js';
-import { getTotalStats, renderLapTable } from './laps-drivers.js';
+import { getTotalStats, fmtKm, renderLapTable } from './laps-drivers.js';
 import { renderDriftBadge, renderGauges, renderRollBar } from './gauges.js';
 import { updatePitWall } from './pit-wall.js';
 import ConnUi from './conn-ui.js';
@@ -656,12 +656,10 @@ setInterval(() => {
   // der Reconnect-Status steckt jetzt in der Portstatus-Zeile (heroStatus).
   ConnUi.render();
 
-  // Footer-KM live aktualisieren
+  // Footer-KM live aktualisieren -- gleiches Format wie renderTotalHero,
+  // sonst springt die Anzeige ab 100 km zwischen 1 und 2 Nachkommastellen.
   try {
-    const t = getTotalStats();
-    setText('footerKm', t.distanceKm < 1
-      ? (t.distanceKm * 1000).toFixed(0) + ' m'
-      : t.distanceKm.toFixed(2) + ' km');
+    setText('footerKm', fmtKm(getTotalStats().distanceKm));
   } catch (e) {}
 
   // Karts-Tab: Live-Werte der Karten im 1-Hz-Takt (nur bei aktivem Tab).

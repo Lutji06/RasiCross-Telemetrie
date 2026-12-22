@@ -5,7 +5,7 @@
 
 import { checkSectorCrossings } from './track.js';
 import { checkLapCrossing } from './laps-drivers.js';
-import { activeRace } from './races.js';
+import { activeRace, resetKartRaceState } from './races.js';
 import KartRegistry from './kart-registry.js';
 import RasiAttitude from './attitude.js';
 import RasiDrift from './drift.js';
@@ -19,8 +19,7 @@ import { routeConfigAck } from './kart-settings-window.js';
 import { handleOtaMessage, noteBridgeStatus } from './ota-ui.js';
 import { maybeShowEquipDialog } from './kart-equip.js';
 import { flushPendingBridge } from './karts-page.js';
-import { state, activeKart, kartFor, saveDataDebounced, kartMetaFor,
-         kartRosterMacs } from './store.js';
+import { state, activeKart, kartFor, saveDataDebounced, kartMetaFor } from './store.js';
 import RasiKartRoster from './kart-roster.js';
 import RasiRxClock from './rx-clock.js';
 
@@ -71,10 +70,12 @@ function processTelemetry(d) {
       if (Array.isArray(d.karts)) {
         for (const ks of d.karts) {
           if (!ks || !RasiKartRoster.isValidMac(ks.mac)) continue;
-          // Phase 59: reine NVS-Altlasten der Bridge (nie seit Boot gefunkt,
-          // in der App unbekannt) erzeugen keine Geister-Eintraege mehr.
-          const _known = state.karts.has(ks.mac)
-            || kartRosterMacs().indexOf(ks.mac) >= 0;
+          // Phase 59: reine NVS-Altlasten der Bridge (nie seit Boot gefunkt)
+          // erzeugen keine Geister-Eintraege. Das gilt auch fuer Karts aus dem
+          // Roster: ein ausgeschaltetes Kart kaeme sonst bei jedem Connect
+          // zurueck in die Registry und galte als online. Nur Karts, die
+          // schon in dieser Sitzung funken, uebernehmen die Werte ohne Alter.
+          const _known = state.karts.has(ks.mac);
           if (!RasiKartRoster.shouldAdoptBridgeKart({ known: _known, age: ks.age })) continue;
           const kk = kartFor(ks.mac);
           if (!kk) continue;
@@ -118,6 +119,10 @@ function processTelemetry(d) {
       const _r = activeRace();
       if (_r && _r.status === 'running' && !(_r.participants && _r.participants[_mac])) {
         RasiLapEngine.getOrCreatePart(_r, _mac, _r.currentDriverId, null);
+        // Bestrunde, Ghost-Linie und Sektor-Bests eines frueheren Rennens
+        // gelten hier nicht (startRace setzt nur die Karts zurueck, die beim
+        // Start funkten).
+        resetKartRaceState(k);
       }
     }
     if (state.serial.connected) k.connection.source = 'serial';
