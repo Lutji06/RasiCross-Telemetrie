@@ -104,6 +104,23 @@
     return changed;
   }
 
+  // Import einer Alt-Sicherung (ein Kart, nur calibration/engine): Ziel-MAC
+  // fuer diese Werte. Das aktive echte Kart, sonst das erste gespeicherte
+  // echte Kart (so ordnete es importAll vor Phase 74 zu, als alle
+  // gespeicherten Karts beim Laden in der Registry standen), sonst der
+  // Platzhalter -- den erbt dann das erste Kart, das funkt.
+  function legacyImportTarget(activeMac, maps, defaultMac) {
+    const dm = defaultMac || 'default';
+    if (activeMac && activeMac !== dm && !isDemoMac(activeMac)) return activeMac;
+    const m = maps || {};
+    for (const key of Object.keys(m)) {
+      const map = m[key];
+      if (!map || typeof map !== 'object') continue;
+      for (const mac of Object.keys(map)) if (mac !== dm && !isDemoMac(mac)) return mac;
+    }
+    return dm;
+  }
+
   // Alt-Key rasi.kartMeta.v1 (kart-bar.js bis Phase 45): { mac: {name,color} }.
   // Nur in ein LEERES Ziel migrieren (idempotent); unbrauchbare Eintraege
   // ueberspringen; korruptes JSON -> false (Aufrufer laesst den Key stehen).
@@ -167,5 +184,5 @@
 
   // ESM-Export: Default-Objekt (Konvention der Objekt-Module, Phase 42)
   export default { PALETTE, isDemoMac, isValidMac, isHexColor, metaDefaults, ensureMeta, mergeDefaultBucket,
-                   migrateLegacyMeta, rosterMacs, clampServiceH, calDefaults, ackTargetMac,
+                   legacyImportTarget, migrateLegacyMeta, rosterMacs, clampServiceH, calDefaults, ackTargetMac,
                    equipDefaults, equipFor, needsEquipDialog, shouldAdoptBridgeKart };

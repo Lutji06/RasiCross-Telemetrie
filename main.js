@@ -193,22 +193,48 @@ function _readJsonFile(p) {
   } catch (_) { return null; }
 }
 let _storeBackedUp = false;
+let _storeValidAtLoad = null;          // null = noch nicht geladen
+// Reihenfolge der Schreibvorgaenge: Jeder bekommt beim Eintreffen eine
+// Nummer (IPC eines Fensters kommt in Aufrufreihenfolge an). Umbenannt wird
+// nur, wenn kein juengerer Stand schon liegt -- sonst koennte ein langsamer
+// asynchroner Save einen spaeteren (z. B. beim Beenden) ueberschreiben.
+let _storeSeqIssued = 0;
+let _storeSeqCommitted = 0;
 
 ipcMain.on("rasi-store:load", (e) => {
   const f = _storeFile();
-  e.returnValue = _readJsonFile(f) || _readJsonFile(f + ".bak");
+  const s = _readJsonFile(f);
+  _storeValidAtLoad = !!s;
+  e.returnValue = s || _readJsonFile(f + ".bak");
 });
 
+// Beim ersten Speichern der Sitzung den Stand vom Start nach .bak. Ob die
+// Datei gueltig war, wissen wir vom Laden -- kein zweites JSON.parse.
+function _storeBackupOnce(f) {
+  if (_storeBackedUp) return;
+  _storeBackedUp = true;
+  const valid = _storeValidAtLoad === null ? !!_readJsonFile(f) : _storeValidAtLoad;
+  if (valid) { try { fs.copyFileSync(f, f + ".bak"); } catch (_) {} }
+}
+function _storeCommit(f, tmp, seq) {
+  if (seq <= _storeSeqCommitted) {               // juengerer Stand liegt schon
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    return;
+  }
+  fs.renameSync(tmp, f);
+  _storeSeqCommitted = seq;
+}
+
+// Synchron: nur fuer beforeunload, Beenden und Import -- dort kaeme ein
+// asynchroner Aufruf nicht mehr sicher an.
 ipcMain.on("rasi-store:save", (e, json) => {
+  const seq = ++_storeSeqIssued;
   try {
     if (typeof json !== "string" || !json) throw new Error("leerer Stand");
     const f = _storeFile();
-    if (!_storeBackedUp) {
-      _storeBackedUp = true;
-      if (_readJsonFile(f)) { try { fs.copyFileSync(f, f + ".bak"); } catch (_) {} }
-    }
+    _storeBackupOnce(f);
     fs.writeFileSync(f + ".tmp", json, "utf8");
-    fs.renameSync(f + ".tmp", f);
+    _storeCommit(f, f + ".tmp", seq);
     e.returnValue = true;
   } catch (err) {
     console.error("rasi-store:save:", err.message);
@@ -216,7 +242,28 @@ ipcMain.on("rasi-store:save", (e, json) => {
   }
 });
 
+// Routine-Saves (Runden, Motorminuten, Einstellungen): blockieren weder
+// Renderer noch die serielle Verarbeitung im Hauptprozess.
+ipcMain.handle("rasi-store:saveAsync", async (_e, json) => {
+  const seq = ++_storeSeqIssued;
+  try {
+    if (typeof json !== "string" || !json) throw new Error("leerer Stand");
+    const f = _storeFile();
+    _storeBackupOnce(f);
+    const tmp = f + ".tmp" + seq;
+    await fsp.writeFile(tmp, json, "utf8");
+    _storeCommit(f, tmp, seq);
+    return true;
+  } catch (err) {
+    console.error("rasi-store:saveAsync:", err.message);
+    return false;
+  }
+});
+
 ipcMain.on("rasi-store:clear", (e) => {
+  // Laufende asynchrone Saves duerfen den geloeschten Stand nicht
+  // zurueckschreiben.
+  _storeSeqCommitted = ++_storeSeqIssued;
   const f = _storeFile();
   for (const suffix of ["", ".bak", ".tmp"]) {
     try { fs.unlinkSync(f + suffix); } catch (_) {}
@@ -228,6 +275,12 @@ ipcMain.on("rasi-store:clear", (e) => {
 const TILE_FETCH_TIMEOUT_MS = 5000;
 const TILE_RATE_LIMIT_MS = 500;
 const TILE_429_PAUSE_MS = 30000;
+// 429 sperrt den ganzen Kachel-Server, nicht nur die eine Kachel: bis
+// hierhin geht keine Anfrage mehr an diesen Host (Renderer und Vorladen).
+const _tilePausedUntil = new Map();
+function _tilePauseLeft(host) {
+  return Math.max(0, (_tilePausedUntil.get(host) || 0) - Date.now());
+}
 
 let _tileCancelFlag = false;
 let _lastTileFetchAt = 0;
@@ -304,10 +357,16 @@ async function _fetchTileToCache(host, template, z, x, y) {
     return { ok: true, buf: buf, fromCache: true };
   } catch (_) { /* miss -> fetch */ }
 
+  if (_tilePauseLeft(host) > 0) return { ok: false, status: 429 };
   await _tileRateSlot();
+  // Waehrend des Wartens in der Schlange kann der Server gesperrt haben.
+  if (_tilePauseLeft(host) > 0) return { ok: false, status: 429 };
 
   const res = await _httpGet(_expandUrl(template, z, x, y));
-  if (!res.ok) return { ok: false, status: res.status };
+  if (!res.ok) {
+    if (res.status === 429) _tilePausedUntil.set(host, Date.now() + TILE_429_PAUSE_MS);
+    return { ok: false, status: res.status };
+  }
   try {
     await fsp.mkdir(_tileDir(host, z, x), { recursive: true });
     await fsp.writeFile(filePath, res.buf);
@@ -333,7 +392,7 @@ ipcMain.handle("rasi-tiles:fetch", async function (_e, args) {
   if (!host || !template) return { ok: false, error: "missing host or urlTemplate" };
   const r = await _fetchTileToCache(host, template, z, x, y);
   if (!r.ok) {
-    if (r.status === 429) return { ok: false, retryAfterMs: TILE_429_PAUSE_MS };
+    if (r.status === 429) return { ok: false, retryAfterMs: _tilePauseLeft(host) || TILE_429_PAUSE_MS };
     return { ok: false, error: "http " + r.status };
   }
   return { ok: true, dataUrl: "data:image/png;base64," + r.buf.toString("base64"), fromCache: r.fromCache };
@@ -367,8 +426,9 @@ ipcMain.handle("rasi-tiles:cacheArea", async function (e, args) {
     if (_tileCancelFlag) break;
     let r = await _fetchTileToCache(host, template, t.z, t.x, t.y);
     if (!r.ok && r.status === 429) {
-      // 429: Pause, dann genau ein Retry (wie bisher)
-      await new Promise(function (rr) { setTimeout(rr, TILE_429_PAUSE_MS); });
+      // 429: bis zum Ende der Server-Sperre warten, dann genau ein Retry
+      const pause = _tilePauseLeft(host) || TILE_429_PAUSE_MS;
+      await new Promise(function (rr) { setTimeout(rr, pause); });
       r = await _fetchTileToCache(host, template, t.z, t.x, t.y);
     }
     if (r.ok) done++; else errors++;
