@@ -109,7 +109,7 @@ def install_commands(device, port, fw_dir):
     with open(dev_man, "w", newline="\n") as f:
         json.dump({"id": man["id"], "lbl": man["label"], "files": names},
                   f, separators=(",", ":"))
-    base = ["mpremote", "connect", port]
+    base = [sys.executable, "-m", "mpremote", "connect", port]
     park = base + ["exec", PARK_MAIN, "+", "reset"]
     version = base + ["exec", VERSION]
     session = base + ["exec", removal_snippet(names)]
@@ -151,6 +151,10 @@ def main(argv):
     fw_dir = os.path.join(fw.OUT, device)
     if not os.path.isfile(os.path.join(fw_dir, "manifest.json")):
         sys.exit("Kein Paket in %s -- erst 'npm run build:fw' ausfuehren." % fw_dir)
+    if subprocess.run([sys.executable, "-m", "mpremote", "version"],
+                      capture_output=True).returncode != 0:
+        sys.exit("mpremote fehlt fuer %s -- installieren mit:\n"
+                 "  \"%s\" -m pip install mpremote" % (sys.executable, sys.executable))
     park, version, session = install_commands(device, port, fw_dir)
     _show(park)
     if subprocess.run(park).returncode != 0:

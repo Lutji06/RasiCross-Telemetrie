@@ -8,7 +8,7 @@
 #  Bootlader als build/esp-fw/main_stub.py fuer die Erstinstallation
 #  bereit (scripts/esp_install.py).
 #
-#    pip install mpy-cross==1.28.0.post2
+#    pip install mpy-cross==1.29.0.post2
 #    python scripts/build_esp_fw.py
 # ============================================================
 import hashlib
@@ -20,7 +20,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "esp-fw")
-MICROPYTHON = "1.28"
+MICROPYTHON = "1.29"
 
 _LIBS = ("frame", "calc", "config_store", "radio", "imu_task", "gps_task",
          "mpu6050", "micropyGPS", "ota")
@@ -92,7 +92,7 @@ def main():
     ver, err = _mpy_cross_version()
     if "v" + MICROPYTHON not in ver:
         sys.exit("mpy-cross v%s fehlt oder passt nicht (gefunden: %r %s).\n"
-                 "Installieren: pip install mpy-cross==1.28.0.post2"
+                 "Installieren: pip install mpy-cross==1.29.0.post2"
                  % (MICROPYTHON, ver, err))
     with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as f:
         label = json.load(f)["version"]
