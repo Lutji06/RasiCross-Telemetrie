@@ -241,14 +241,21 @@ def battery_warn(vcell, warn_v, crit_v):
 # ADC-Pin misst Rauschen nahe 0 V. Ohne diese Grenze meldete ein Kart ohne
 # verdrahteten Teiler "Akku kritisch" samt Warnton.
 BATT_PRESENT_MIN_CELL_V = 2.5
+# Ein Akku, der schon erkannt war, bleibt "dran", bis die Zellspannung
+# unter diese Grenze faellt (Hysterese). Sonst galt ein Pack, der unter Last
+# oder tiefentladen unter 2.5 V/Zelle sackt, als abgesteckt -- und genau dann
+# verstummte die Kritisch-Warnung (einstellbar bis 2.0 V/Zelle).
+BATT_KEEP_MIN_CELL_V = 1.0
 
 
-def battery_connected(vcell, min_v=BATT_PRESENT_MIN_CELL_V):
+def battery_connected(vcell, min_v=BATT_PRESENT_MIN_CELL_V,
+                      was_present=False, keep_v=BATT_KEEP_MIN_CELL_V):
     """True, wenn die gemessene Zellspannung zu einem angeschlossenen Akku
-    passt. False bei offenem Pin, nicht-numerischen Werten oder NaN."""
+    passt. False bei offenem Pin, nicht-numerischen Werten oder NaN.
+    was_present=True (letzte Messung: Akku dran) senkt die Grenze auf keep_v."""
     try:
         v = float(vcell)
-        m = float(min_v)
+        m = float(keep_v if was_present else min_v)
     except (TypeError, ValueError):
         return False
     if not (v == v):          # NaN

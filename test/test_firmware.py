@@ -812,6 +812,29 @@ class HeimatBridge(_FrischerNvs):
         self.assertEqual(link._home, self.B)
         self.assertEqual(self._link()._bridge_mac, self.B)   # auch nach Neustart
 
+    def test_heimat_noch_aus_beim_boot_kein_umzug(self):
+        # Kart bootet, bevor die eigene Bridge A laeuft; eine fremde Bridge B
+        # (zweites System an der Strecke) ruft. Das Kart darf an B senden,
+        # aber B nicht als Heimat speichern -- A war seit Boot nie zu hoeren.
+        import config_store
+        link = self._link()
+        self._hello(link, self.A)
+        self._send(link)
+        link = self._link()                           # Neustart, Heimat A aus NVS
+        link._esp.fail_next = 10 ** 6                 # A ist noch aus
+        self.clock[0] += config_store.Config.BRIDGE_GRACE_MS + 1
+        self._send(link)
+        self._hello(link, self.B)
+        self.assertEqual(link._bridge_mac, self.B)
+        link._esp.fail_next = 0
+        for _ in range(3):
+            self.clock[0] += config_store.Config.BRIDGE_REHOME_MS + 1
+            self.assertTrue(self._send(link))
+        self.assertEqual(link._home, self.A)
+        # A kommt hoch und ruft -> zurueck nach Hause.
+        self._hello(link, self.A)
+        self.assertEqual(link._bridge_mac, self.A)
+
 
 class FremdeAbsender(_FrischerNvs):
     """ESP-NOW ist unverschluesselt: fremde Geraete auf Kanal 1 duerfen

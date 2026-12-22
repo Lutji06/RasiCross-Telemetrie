@@ -225,7 +225,7 @@ class Battery:
                                          Config.BATT_DIVIDER,
                                          Config.BATT_CAL)
         vcell = calc.battery_cell_v(self._vbat, Config.BATT_CELLS)
-        self._present = calc.battery_connected(vcell)
+        self._present = calc.battery_connected(vcell, was_present=self._present)
         self._soc = calc.battery_soc(vcell)
         self._warn = calc.battery_warn(vcell,
                                        Config.BATT_CELL_WARN,

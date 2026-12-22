@@ -114,6 +114,11 @@ class ESPNowLink:
         self._bridge_mac = bridge_mac
         self._last_ack_ms = utime.ticks_ms()   # letztes bestaetigtes Paket
         self._away_since = None                # seit wann an fremder Bridge
+        # Hat die Heimat seit dem Booten geantwortet oder gerufen? Nur dann
+        # ist ihr Schweigen ein Zeichen fuer eine getauschte Bridge. Sonst ist
+        # sie womoeglich nur noch nicht eingeschaltet -- und das Kart wuerde
+        # sich dauerhaft an ein fremdes System an derselben Strecke binden.
+        self._home_heard = False
         self._mac_str = ubinascii.hexlify(self._sta.config("mac"), ":").decode()
 
         # Bridge als Peer registrieren — falls schon bekannt
@@ -162,11 +167,16 @@ class ESPNowLink:
         self._last_ack_ms = now
         if self._bridge_mac == self._home:
             self._away_since = None
+            self._home_heard = True
+        elif not self._home_heard:
+            # Heimat seit Boot nie gehoert: an der fremden Bridge senden,
+            # aber nicht umziehen (siehe __init__).
+            self._away_since = None
         elif self._away_since is None:
             self._away_since = now
         elif utime.ticks_diff(now, self._away_since) >= Config.BRIDGE_REHOME_MS:
-            # Lange nur noch an der neuen Bridge, die alte meldet sich nicht
-            # mehr -> Bridge wurde getauscht.
+            # Lange nur noch an der neuen Bridge, die alte war nach dem Boot
+            # da und meldet sich nicht mehr -> Bridge wurde getauscht.
             self._save_home(self._bridge_mac)
             self._away_since = None
 
@@ -225,15 +235,19 @@ class ESPNowLink:
         kind = data.get("type", "unknown")
         host = bytes(host) if host else b""
         # Steuerpakete (config, imu_calibrate, config_get, ...) nur von der
-        # eigenen Bridge. ESP-NOW ist unverschluesselt: sonst koennte jedes
-        # ESP32 in Funkreichweite das Kart umkonfigurieren (dauerhaft im NVS)
-        # oder mitten in der Fahrt eine IMU-Kalibrierung ausloesen.
+        # eigenen Bridge. Das trennt Systeme an derselben Strecke und
+        # verwirft Fremdgeraete auf Kanal 1. Gegen einen gezielten Angriff
+        # hilft es NICHT: die Absender-MAC ist bei ESP-NOW unverschluesselt
+        # und laesst sich faelschen (die Bridge-MAC steht in jedem
+        # bridge_hello). Echten Schutz gaebe nur eine Signatur/Verschluesselung.
         if kind != "bridge_hello" and (not self._bridge_mac or host != self._bridge_mac):
             log("recv", "Paket von fremdem Absender verworfen:", kind)
             return None
         log("recv", "Paket:", kind)
         # Wenn die Bridge sich meldet und wir noch keine MAC kannten -> lernen
         if kind == "bridge_hello" and host:
+            if self._home and host == self._home:
+                self._home_heard = True
             age = utime.ticks_diff(utime.ticks_ms(), self._last_ack_ms)
             if hello_action(host, self._bridge_mac, self._home, age,
                             Config.BRIDGE_GRACE_MS) == "adopt":
