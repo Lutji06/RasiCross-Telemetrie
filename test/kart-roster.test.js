@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RasiKartRoster from '../src/kart-roster.js';
 import KartRegistry from '../src/kart-registry.js';
 
-const { isDemoMac, metaDefaults, ensureMeta, mergeDefaultBucket, migrateLegacyMeta,
+const { isDemoMac, metaDefaults, ensureMeta, mergeDefaultBucket, legacyImportTarget, migrateLegacyMeta,
         rosterMacs, clampServiceH, calDefaults, ackTargetMac, PALETTE,
         equipDefaults, equipFor, needsEquipDialog,
         shouldAdoptBridgeKart } = RasiKartRoster;
@@ -202,4 +202,20 @@ test('isValidMac: Bridge- und Demo-Form ja, alles andere nein', () => {
                      '"><img src=x>', '', null, undefined, 42, 'aa-bb-cc-dd-ee-ff']) {
     assert.equal(RasiKartRoster.isValidMac(bad), false, String(bad));
   }
+});
+
+test('legacyImportTarget: aktives echtes Kart gewinnt', () => {
+  assert.equal(legacyImportTarget('AA:01', { cal: { 'BB:02': {} } }, 'default'), 'AA:01');
+});
+
+test('legacyImportTarget: ohne aktives Kart das erste gespeicherte echte', () => {
+  const maps = { meta: { 'DE:MO:RA:SI:00:01': {}, 'BB:02': {} }, cal: { default: {}, 'CC:03': {} } };
+  assert.equal(legacyImportTarget(null, maps, 'default'), 'BB:02');
+  assert.equal(legacyImportTarget('DE:MO:RA:SI:00:01', maps, 'default'), 'BB:02');
+  assert.equal(legacyImportTarget('default', maps, 'default'), 'BB:02');
+});
+
+test('legacyImportTarget: ohne echtes Kart der Platzhalter', () => {
+  assert.equal(legacyImportTarget(null, { cal: { default: {} }, meta: { 'DE:MO:RA:SI:00:01': {} } }, 'default'), 'default');
+  assert.equal(legacyImportTarget(null, null, 'default'), 'default');
 });

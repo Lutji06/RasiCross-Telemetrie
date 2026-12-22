@@ -309,31 +309,47 @@ function buildPayload(fullTraces) {
 // Neuladen darf ihn kein Speichern (Debounce, beforeunload, Quit) mit dem
 // alten Zustand aus dem RAM ueberschreiben.
 let _importPending = false;
-function saveData() {
+// sync=true nur fuer beforeunload/Beenden: sonst schreibt die Desktop-App
+// asynchron (eine synchrone Dateischreibung blockierte bei jeder Runde
+// Renderer und seriellen Empfang). Die Reihenfolge haelt main.js.
+function saveData(sync) {
   if (_importPending) return;
   try {
-    _persist(JSON.stringify(buildPayload(false)));
-    setText('storageState', 'Gespeichert ' + logTime());
-    _saveFailWarned = false;          // wieder gesund -> naechster Fehler meldet sich erneut
-  } catch (e) {
-    console.warn('saveData:', e);
-    const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
-    setText('storageState', quota ? 'Speicher voll' : 'Fehler');
-    // Jeder Speicherfehler meldet sich einmal laut -- frueher nur der volle
-    // localStorage. In der Desktop-App (Datei; Platte voll, Datei gesperrt)
-    // stand nur klein "Fehler" in der Statuszeile, und danach wurde stumm
-    // nichts mehr gesichert.
-    if (!_saveFailWarned) {
-      _saveFailWarned = true;
-      rcAlert(quota
-        ? 'Der lokale Speicher ist voll — Änderungen werden nicht mehr gespeichert! ' +
-          'Bitte alte Rennen löschen (Renn-Tab) oder vorher über Einstellungen → ' +
-          '"Alle Daten exportieren" sichern.'
-        : 'Die Daten konnten nicht gespeichert werden (' + ((e && e.message) || e) + '). ' +
-          'Änderungen gehen beim Beenden verloren. Bitte freien Speicherplatz prüfen ' +
-          'und über Einstellungen → "Alle Daten exportieren" sichern.',
-        quota ? 'Speicher voll' : 'Speichern fehlgeschlagen');
+    const json = JSON.stringify(buildPayload(false));
+    if (_fileStore && _fileStore.saveAsync && sync !== true) {
+      _fileStore.saveAsync(json).then(
+        ok => ok ? _saveOk() : _saveFailed(new Error('Datei konnte nicht geschrieben werden')),
+        _saveFailed);
+      return;
     }
+    _persist(json);
+    _saveOk();
+  } catch (e) {
+    _saveFailed(e);
+  }
+}
+function _saveOk() {
+  setText('storageState', 'Gespeichert ' + logTime());
+  _saveFailWarned = false;          // wieder gesund -> naechster Fehler meldet sich erneut
+}
+function _saveFailed(e) {
+  console.warn('saveData:', e);
+  const quota = e && (e.name === 'QuotaExceededError' || e.code === 22);
+  setText('storageState', quota ? 'Speicher voll' : 'Fehler');
+  // Jeder Speicherfehler meldet sich einmal laut -- frueher nur der volle
+  // localStorage. In der Desktop-App (Datei; Platte voll, Datei gesperrt)
+  // stand nur klein "Fehler" in der Statuszeile, und danach wurde stumm
+  // nichts mehr gesichert.
+  if (!_saveFailWarned) {
+    _saveFailWarned = true;
+    rcAlert(quota
+      ? 'Der lokale Speicher ist voll — Änderungen werden nicht mehr gespeichert! ' +
+        'Bitte alte Rennen löschen (Renn-Tab) oder vorher über Einstellungen → ' +
+        '"Alle Daten exportieren" sichern.'
+      : 'Die Daten konnten nicht gespeichert werden (' + ((e && e.message) || e) + '). ' +
+        'Änderungen gehen beim Beenden verloren. Bitte freien Speicherplatz prüfen ' +
+        'und über Einstellungen → "Alle Daten exportieren" sichern.',
+      quota ? 'Speicher voll' : 'Speichern fehlgeschlagen');
   }
 }
 // Vollstaendige Sicherung: derselbe Stand wie im localStorage (inkl.
@@ -372,14 +388,16 @@ function importPayload(d) {
   if (!d.savedAt) merged.savedAt = d.exportedAt || new Date().toISOString();
   // Alt-Export (ein Kart, ohne Per-Kart-Maps): Kalibrierung und Motorstunden
   // dem aktiven echten Kart zuordnen -- loadData() zieht kartsCal vor.
-  const mac = state.karts.activeMac();
-  if (mac && !RasiKartRoster.isDemoMac(mac)) {
-    if (!d.kartsCal && d.calibration) {
-      merged.kartsCal = Object.assign({}, merged.kartsCal, { [mac]: d.calibration });
-    }
-    if (!d.kartsEngine && d.engine) {
-      merged.kartsEngine = Object.assign({}, merged.kartsEngine, { [mac]: d.engine });
-    }
+  // Funkt in dieser Sitzung noch keins (keine Bridge), geht es an das erste
+  // gespeicherte Kart bzw. an den Platzhalter; sonst ignorierte loadData()
+  // die Alt-Felder, weil kartsCal immer gesetzt ist.
+  const mac = RasiKartRoster.legacyImportTarget(state.karts.activeMac(),
+    { meta: merged.kartsMeta, cal: merged.kartsCal, eng: merged.kartsEngine }, KartRegistry.DEFAULT_MAC);
+  if (!d.kartsCal && d.calibration) {
+    merged.kartsCal = Object.assign({}, merged.kartsCal, { [mac]: d.calibration });
+  }
+  if (!d.kartsEngine && d.engine) {
+    merged.kartsEngine = Object.assign({}, merged.kartsEngine, { [mac]: d.engine });
   }
   if (Array.isArray(merged.races)) merged.races = merged.races.map(_persistRace);
   clearTimeout(_saveTimer);
@@ -498,7 +516,7 @@ function migrateLegacyKartMeta() {
     }
   } catch (e) { /* Migration darf den Start nie verhindern */ }
 }
-window.addEventListener('beforeunload', saveData);
+window.addEventListener('beforeunload', () => saveData(true));
 
 export {
   SAVE_KEY, state, activeKart, kartFor, rasiPersistForget,

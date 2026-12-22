@@ -144,21 +144,7 @@ function startRace() {
         p.laps = [];
         p.speedTrace = [];
         p.bestLapMs = null; p.bestLapNum = null; p.joinedAt = null;
-        const k = state.karts.get(mac);
-        if (k) {
-          k.lapStart = null;                 // UNarmiert -> erste Linie armiert
-          k.currentLapMax = { speed: 0, rpm: 0 };
-          k.currentLapTrace = [];
-          k.bestLapMs = null; k.bestLapNum = null; k.bestLapTrace = null;
-          k.heatmap.lapMaxSpeed = 0;
-          k.sectorsBest = [null, null, null];
-          k.sectorsLive.cur = 0;
-          k.sectorsLive.sectorStart = null;
-          k.sectorsLive.lapSectors = [null, null, null];
-          k.sectorsLive.lastLapSectors = null;
-          k.autoLap.prevLat = null;
-          k.autoLap.prevLon = null;
-        }
+        resetKartRaceState(state.karts.get(mac));
       });
     }
     renderRaces();
@@ -166,6 +152,25 @@ function startRace() {
     updateSectorPanel();
     saveDataDebounced();
   } catch (e) { console.warn('startRace:', e); }
+}
+// Live-Zustand eines Karts fuer ein neues Rennen: Rundenuhr, Bestrunde,
+// Ghost-Linie, Sektor-Bests, Heatmap. Beim Start fuer alle Teilnehmer,
+// fuer Nachzuegler beim Beitritt (telemetry.js) -- sonst traegt ein Kart,
+// das beim Start still war, Bestwerte des Vorrennens mit.
+function resetKartRaceState(k) {
+  if (!k) return;
+  k.lapStart = null;                 // UNarmiert -> erste Linie armiert
+  k.currentLapMax = { speed: 0, rpm: 0 };
+  k.currentLapTrace = [];
+  k.bestLapMs = null; k.bestLapNum = null; k.bestLapTrace = null;
+  k.heatmap.lapMaxSpeed = 0;
+  k.sectorsBest = [null, null, null];
+  k.sectorsLive.cur = 0;
+  k.sectorsLive.sectorStart = null;
+  k.sectorsLive.lapSectors = [null, null, null];
+  k.sectorsLive.lastLapSectors = null;
+  k.autoLap.prevLat = null;
+  k.autoLap.prevLon = null;
 }
 function endRace(auto = false) {
   try {
@@ -553,6 +558,7 @@ function updateRaceControls() {
 
 // ESM-Export (Phase 42): bisherige Interface-Globals von races.js
 export {
+  resetKartRaceState,
   activeRace, raceValidLaps, raceElapsedMs, lapClockNow,
   createRace, startRace, endRace, confirmEndRace, pauseRace, toggleRaceRun,
   openDriverChange, confirmDriverChange, closeDriverModal,

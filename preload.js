@@ -41,12 +41,13 @@ contextBridge.exposeInMainWorld("rasiUpdate", {
   onStatus: (cb) => { updateStatusCb = typeof cb === "function" ? cb : null; },
 });
 
-// Datenspeicher als Datei im Nutzerprofil. Bewusst synchron: gespeichert
+// Datenspeicher als Datei im Nutzerprofil. save ist synchron: gespeichert
 // wird auch im beforeunload und beim Beenden -- ein asynchroner Aufruf
-// kaeme dort nicht mehr sicher an.
+// kaeme dort nicht mehr sicher an. Routine-Saves nehmen saveAsync.
 contextBridge.exposeInMainWorld("rasiStore", {
   load:  ()     => ipcRenderer.sendSync("rasi-store:load"),
   save:  (json) => ipcRenderer.sendSync("rasi-store:save", String(json)),
+  saveAsync: (json) => ipcRenderer.invoke("rasi-store:saveAsync", String(json)),
   clear: ()     => ipcRenderer.sendSync("rasi-store:clear"),
 });
 

@@ -64,7 +64,7 @@ import { activeRace, toggleRaceRun, endRace } from './races.js';
 
 // Quit-Pfad: main.js before-quit ruft saveData() per executeJavaScript --
 // muss als window-Global erreichbar bleiben.
-window.saveData = saveData;
+window.saveData = () => saveData(true);
 // Explizite Test-Bruecke fuer die Playwright-Smoke-Suite (Phase 41).
 window.RasiTest = {
   state, activeKart,

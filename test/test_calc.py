@@ -155,6 +155,19 @@ class BatteryConnected(unittest.TestCase):
         self.assertFalse(calc.battery_connected('x'))
         self.assertFalse(calc.battery_connected(float('nan')))
 
+    def test_hysterese_haelt_saggenden_akku(self):
+        # Erkannter Akku sackt unter 2.5 V/Zelle: bleibt dran (Kritisch-Alarm
+        # muss weiter gesendet werden), erst unter 1.0 V gilt er als weg.
+        self.assertTrue(calc.battery_connected(2.2, was_present=True))
+        self.assertTrue(calc.battery_connected(1.0, was_present=True))
+        self.assertFalse(calc.battery_connected(0.4, was_present=True))
+        self.assertFalse(calc.battery_connected(2.2, was_present=False))
+        self.assertFalse(calc.battery_connected(float('nan'), was_present=True))
+
+    def test_hysterese_liegt_unter_kleinster_kritisch_schwelle(self):
+        # Kritisch-Schwelle ist bis 2.0 V/Zelle einstellbar (config_store).
+        self.assertLess(calc.BATT_KEEP_MIN_CELL_V, 2.0)
+
 
 class BatteryPackV(unittest.TestCase):
     def test_normal(self):
