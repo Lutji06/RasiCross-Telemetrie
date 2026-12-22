@@ -16,6 +16,7 @@ import ConnHealth from './conn-health.js';
 import RasiKartBar from './kart-bar.js';
 import KartRegistry from './kart-registry.js';
 import RasiFrame from './frame.js';
+import RasiDemoDrive from './demo-drive.js';
 
 // 19. SERIAL / DEMO
 // ============================================================
@@ -358,15 +359,12 @@ function demoTick() {
       const wob = WOB * Math.sin(a * 4.5 + 0.3);
       const lat = C.lat + Math.sin(a) * RAD * 0.62 + wob;
       const lon = C.lon + Math.cos(a) * RAD + wob;
-      const curvature = Math.abs(Math.cos(a * 2));
-      const speed = Math.max(0, (72 - 40 * curvature + 6 * Math.sin(tt * 0.3 + a) + Math.random() * 4) * dk.pace);
-      const rpm = Math.max(800, 4500 + 4200 * Math.abs(Math.sin(tt * 0.45 + a)) - 3000 * curvature + 300 * Math.sin(tt * 2.1));
-      const gx = 0.6 * Math.sin(tt * 1.9 + a) + 0.08 * (Math.random() - 0.5);
-      const gy = (2.1 - 1.2 * curvature) * Math.sin(a * 2 + 0.2) + 0.15 * (Math.random() - 0.5);
       dk.seq = (dk.seq + 1) % 65536;
       dk.soc = Math.max(5, dk.soc - 0.0009);          // langsam fallender Akku
+      const kart = state.karts.peek(dk.mac);          // null, solange es keinen Platz hat
       const pkt = {
-        speed, rpm, gx, gy, lat, lon,
+        ...RasiDemoDrive.demoMotion(a, tt, dk.pace, kart ? kart.attitude.rollDeg : 0, Math.random),
+        lat, lon,
         gps_fix: 1, fix: 1,
         seq: dk.seq, from_mac: dk.mac,
         rssi: dk.rssi + Math.round(Math.random() * 6 - 3),

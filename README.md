@@ -163,11 +163,11 @@ Acht Tabs, links in der Seitenleiste:
 
 ### Mehrere Karts
 
-Bis zu **vier Karts** gleichzeitig. Solange ein Platz frei ist, ruft die Bridge alle 5 s per Broadcast nach neuen Karts — ein zweites oder getauschtes Kart erscheint also von selbst. Jedes Kart meldet sich mit eigener MAC an, bekommt Name und Farbe und wird in der Kart-Leiste geführt. Rundenzeiten, Sektoren, Stints, Motorstunden und Kalibrierung laufen pro Kart getrennt. Beim ersten Kontakt fragt die App, ob ein Drehzahlsensor verbaut ist.
+Bis zu **vier Karts** gleichzeitig. Solange ein Platz frei ist, ruft die Bridge alle 5 s per Broadcast nach neuen Karts — ein zweites oder getauschtes Kart erscheint also von selbst. Jedes Kart meldet sich mit eigener MAC an, bekommt Name und Farbe und wird in der Kart-Leiste geführt. Rundenzeiten, Sektoren, Stints, Motorstunden und Kalibrierung laufen pro Kart getrennt. Beim ersten Kontakt fragt die App, ob es ein RasiCross oder ein CrossKart ist und ob ein Drehzahlsensor verbaut ist.
 
 Im Rennen bekommt jedes Kart eine **Live-Position**. Abstand zum Führenden und Intervall zum Vordermann misst die App als Streckenabstand in Metern; bei gleicher Rundenzahl entscheidet der Streckenfortschritt. Die schnellste Runde trägt ein ⚡FL-Badge, und ein Rundenrennen endet, sobald der Führende die Zielrunde erreicht. Ein Fahrerwechsel geht für alle Karts in einem Dialog.
 
-Über das ⚙ auf einer Kart-Karte öffnet sich ein **eigenes Fenster** für dieses Kart — Name, Farbe, Kalibrierung, ESP-Konfiguration, Wartung und Ausstattung, praktisch auf einem zweiten Bildschirm in der Box.
+Über das ⚙ auf einer Kart-Karte öffnet sich ein **eigenes Fenster** für dieses Kart — Name, Fahrzeug, Farbe, Kalibrierung, ESP-Konfiguration, Wartung und Ausstattung, praktisch auf einem zweiten Bildschirm in der Box.
 
 > [!NOTE]
 > Mit mehreren Karts gibt es in v2.0.0 noch bekannte Einschränkungen, unter anderem reicht die USB-Bandbreite der Bridge derzeit nur für zwei Karts, und die Umkipp-Warnung kommt verspätet. Die vollständige Liste steht in den [Release-Notes zu v2.0.0](https://github.com/Lutji06/RasiCross-Telemetrie/releases/tag/v2.0.0).
@@ -191,7 +191,7 @@ Fahrer, Rennen mit allen Runden und Sektoren, Strecken und Karts speichert die A
 - **Streckenkarte** mit OpenStreetMap-Hintergrund. Beim Speichern einer Strecke lädt die App die Kacheln in den lokalen Cache — danach funktioniert die Karte **offline**, ideal für eine Boxengasse ohne Empfang. Vom OpenStreetMap-Server lädt sie dabei höchstens 300 Kacheln je Strecke (dessen Nutzungsbedingungen verbieten Massen-Downloads; eine Kartstrecke braucht weit weniger). Eigene Tile-URL möglich.
 - **Ghost-Runde:** Die beste Runde läuft als blasse Linie mit Geisterpunkt live mit.
 - **Live-Charts** im Detail-Tab: Speed + Drehzahl auf gemeinsamer Zeitachse, G-Kräfte in drei Spuren, Gierrate als Sparkline.
-- **3D-Kart:** Umschalter am G-Meter zwischen 2D-Kreis und einem WebGL-Kart, das sich live neigt. Eigenes `.glb`/`.gltf`-Modell hochladbar. Ohne WebGL fällt die Ansicht still auf 2D zurück.
+- **3D-Kart:** Umschalter am G-Meter zwischen 2D-Kreis und einem 3D-Modell in der Kart-Farbe, das sich live neigt. Daneben wählst du je Kart **RasiCross** (Renn-Rasentraktor) oder **CrossKart** (Rohrrahmen mit Käfig). Ein eigenes `.glb`/`.gltf`-Modell ersetzt beide. Ohne WebGL fällt die Ansicht still auf 2D zurück.
 - **Batterie:** Bei konfiguriertem Monitoring Spannung, Ladestand und Warnton bei Unterspannung.
 
 ### Bedienung

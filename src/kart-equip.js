@@ -7,8 +7,9 @@
 //  sie pro Render-Tick — nach Aenderungen ist kein Push-Refresh noetig.
 //  Nur Deklarationen auf Top-Level — kein Code laeuft beim Laden.
 // ============================================================
-import { state, kartMetaFor, updateKartMeta } from './store.js';
+import { state, kartMetaFor, kartMetaPeek, updateKartMeta } from './store.js';
 import RasiKartRoster from './kart-roster.js';
+import { mountVehicleToggle, showVehicle } from './kart-vehicle.js';
 
 function _metaIdx(mac) { return Math.max(0, state.karts.macs().indexOf(mac)); }
 
@@ -50,13 +51,21 @@ function _buildDialog(mac) {
   ov.className = 'overlay show';
   ov.innerHTML = '<div class="dialog">'
     + '<h3>Neues Kart: ' + _esc(meta.name) + '</h3>'
-    + '<p>Womit ist dieses Kart ausgestattet? Die Auswahl ist später im Einstellungsfenster des Karts änderbar.</p>'
+    + '<p>Welches Fahrzeug ist es, und womit ist es ausgestattet? Die Auswahl ist später im Einstellungsfenster des Karts änderbar.</p>'
+    + '<div class="toggle-row"><span class="label-text">Fahrzeug</span><div class="g-view-toggle" id="equipDlgVehicle" role="group" aria-label="Fahrzeug"></div></div>'
     + '<div class="toggle-row"><span class="label-text">RPM-Sensor</span><label class="toggle"><input type="checkbox" id="equipDlgRpm" checked><span class="toggle-knob"></span></label></div>'
     + '<div class="dialog-btns"><button class="btn primary" id="equipDlgSave">Übernehmen</button></div>'
     + '</div>';
   document.body.appendChild(ov);
+  // Wer das Fahrzeug schon vor der ersten Verbindung in der 3D-Ansicht
+  // gewaehlt hat (Platzhalter-Kart), findet die Wahl hier wieder.
+  const toggle = ov.querySelector('#equipDlgVehicle');
+  let vehicle = RasiKartRoster.vehicleFor(meta.vehicle ? meta : kartMetaPeek('default'));
+  mountVehicleToggle(toggle, (v) => { vehicle = v; showVehicle(toggle, v); });
+  showVehicle(toggle, vehicle);
   ov.querySelector('#equipDlgSave').onclick = () => {
     updateKartMeta(mac, {
+      vehicle,
       equip: {
         rpm: !!ov.querySelector('#equipDlgRpm').checked,
       },

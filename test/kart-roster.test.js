@@ -5,7 +5,7 @@ import KartRegistry from '../src/kart-registry.js';
 
 const { isDemoMac, metaDefaults, ensureMeta, mergeDefaultBucket, migrateLegacyMeta,
         rosterMacs, clampServiceH, calDefaults, ackTargetMac, PALETTE,
-        equipDefaults, equipFor, needsEquipDialog,
+        equipDefaults, equipFor, needsEquipDialog, vehicleFor,
         shouldAdoptBridgeKart } = RasiKartRoster;
 
 test('isDemoMac: DE:MO:-Prefix erkannt, echte MACs nicht', () => {
@@ -39,6 +39,16 @@ test('equipFor: fehlende oder unbrauchbare Flags fallen auf true zurueck', () =>
   assert.deepEqual(equipFor({ equip: { rpm: 'ja' } }), { rpm: true });
   // Alt-Save mit entferntem display-Flag bleibt ladbar (Feld wird ignoriert)
   assert.deepEqual(equipFor({ equip: { rpm: false, display: true } }), { rpm: false });
+});
+
+test('vehicleFor: ohne gueltigen Fahrzeugtyp ist jedes Kart ein RasiCross', () => {
+  assert.equal(vehicleFor({ name: 'Alt', color: '#fff', lastSeenAt: 1 }), 'rasicross');  // Speicherstand vor dem Feld
+  assert.equal(vehicleFor(null), 'rasicross');                                           // noch kein Kart da
+  assert.equal(vehicleFor({ vehicle: 'traktor' }), 'rasicross');                         // unbrauchbarer Import
+});
+
+test('vehicleFor: ein CrossKart bleibt ein CrossKart', () => {
+  assert.equal(vehicleFor({ vehicle: 'crosskart' }), 'crosskart');
 });
 
 test('needsEquipDialog: nur echte, unbestaetigte Karts', () => {

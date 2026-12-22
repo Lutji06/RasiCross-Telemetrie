@@ -6,6 +6,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import RasiVehicles3D from './vehicles3d.js';
 
 // ── Pure helpers (testable under node:test) ────────────────
 
@@ -126,13 +127,89 @@ function driftArrowSpec(status, index, yawRate, opts) {
   };
 }
 
+// ── Fahrzeug-Lage ──────────────────────────────────────────
+// Achsen im Viewer: vorne = -Z, rechts = +X, oben = +Y. Modelle -- die
+// eingebauten wie hochgeladene -- schauen nach +X; MODEL_FRONT dreht sie
+// nach vorne. Drei Ebenen:
+//   yaw    Gierwinkel; hier haengen auch die Pfeile, die sich auf das
+//          Kart beziehen
+//   tilt   Nicken, Rollen und Bodenkontakt
+//   model  Ausrichtung des Modells selbst
+// Frueher steckte die Ausrichtung mit im Gierwinkel. Nick- und Rollachse
+// drehten sich dadurch mit: das nach +X schauende Kart kippte beim
+// Bremsen zur Seite, egal welche Ausrichtung eingestellt war.
+var MODEL_FRONT = Math.PI / 2;
+
+function createRig() {
+  var rig = { yaw: new THREE.Group(), tilt: new THREE.Group(), model: new THREE.Group(), ground: [] };
+  rig.yaw.add(rig.tilt);
+  rig.tilt.add(rig.model);
+  return rig;
+}
+
+function setRigModel(rig, object, headingDeg) {
+  rig.model.clear();
+  rig.model.add(object);
+  rig.model.rotation.y = MODEL_FRONT + headingDeg * Math.PI / 180;
+  rig.model.updateMatrixWorld(true);
+  rig.ground = supportPoints(rig.model);
+}
+
+// Punkte, auf denen das Modell in irgendeiner Lage aufliegen kann: je
+// Richtung der aeusserste Eckpunkt. So prueft poseRig pro Bild hoechstens
+// SUPPORT_DIRS Punkte statt aller Ecken.
+var SUPPORT_DIRS = 128;
+function supportPoints(root) {
+  var dirs = [], best = [], i;
+  for (i = 0; i < SUPPORT_DIRS; i++) {          // gleichmaessig auf der Kugel (Fibonacci)
+    var y = 1 - 2 * (i + 0.5) / SUPPORT_DIRS, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    dirs.push([r * Math.cos(a), y, r * Math.sin(a)]);
+    best.push({ d: -Infinity, p: null });
+  }
+  var toTilt = new THREE.Matrix4(), v = new THREE.Vector3();
+  root.traverse(function (o) {
+    var pos = o.isMesh && o.geometry && o.geometry.attributes.position;
+    if (!pos) return;
+    // root haengt direkt unter tilt: bis dorthin rechnen, nicht bis zur Welt.
+    toTilt.copy(root.matrixWorld).invert().multiply(o.matrixWorld).premultiply(root.matrix);
+    for (var k = 0; k < pos.count; k++) {
+      v.fromBufferAttribute(pos, k).applyMatrix4(toTilt);
+      for (var j = 0; j < SUPPORT_DIRS; j++) {
+        var d = v.x * dirs[j][0] + v.y * dirs[j][1] + v.z * dirs[j][2];
+        if (d > best[j].d) { best[j].d = d; best[j].p = [v.x, v.y, v.z]; }
+      }
+    }
+  });
+  return best.map(function (b) { return b.p; }).filter(Boolean);
+}
+
+// Setzt die Lage (Radiant) und hebt das Kart so an, dass sein tiefster Punkt
+// auf dem Boden steht -- sonst versaenken Radheben und Umkippen das halbe
+// Fahrzeug in der Bodenplatte. Positives Rollen = Neigung nach rechts, wie
+// der Horizont im 2D-G-Meter.
+function poseRig(rig, pitch, yaw, roll) {
+  rig.yaw.rotation.y = yaw;
+  rig.tilt.rotation.set(pitch, 0, -roll, 'YXZ');
+  rig.tilt.updateMatrix();
+  var e = rig.tilt.matrix.elements, low = Infinity;
+  for (var i = 0; i < rig.ground.length; i++) {
+    var p = rig.ground[i];
+    low = Math.min(low, e[1] * p[0] + e[5] * p[1] + e[9] * p[2]);
+  }
+  rig.tilt.position.y = isFinite(low) ? -low : 0;
+}
+
 // ── DOM/WebGL wrapper (gated by typeof THREE) ──────────────
 // All fields prefixed with `_` to mark module-internal state.
 var _scene = null;
 var _camera = null;
 var _renderer = null;
 var _canvas = null;
-var _kartGroup = null;
+var _rig = null;            // Lage-Ebenen, siehe createRig
+var _model = null;          // gezeigtes Modell (eingebaut oder hochgeladen)
+var _shown = null;          // was _model ist: 'rasicross', 'crosskart', 'custom'
+var _vehicle = { type: 'rasicross', color: undefined };   // Wunsch, siehe setVehicle
+var _shownColor;
 var _arrow = null;          // G-vector arrow on the floor
 var _gzBar = null;          // Gz-glow vertical bar mesh
 var _driftArrow = null;     // Drift yaw-rate arrow (Phase 18 -> 3D)
@@ -150,11 +227,12 @@ var _failed = false;        // true after init failure (no THREE / no WebGL)
 var _curW = 0;              // last-applied canvas size (logical CSS px) + DPR;
 var _curH = 0;              // resize is keyed off these, never off the floored
 var _curDpr = 1;            // backing-buffer size (see update()).
-var _tmpEuler = null;       // reused each update() to avoid hot-path allocation
 var _tmpArrowDir = null;    // reused each update() to avoid hot-path allocation
 
 var _EMA_ALPHA = 0.2;
-var _customModelHeading = 0;  // degrees, applied as Y-Euler offset; from kartModelYawReducer
+var FIT_DIAGONAL = 2.37;    // m, Raumdiagonale jedes gezeigten Modells
+var FLOOR_RADIUS = 1.25;
+var FLOOR_COLOR = 0x8a93a6;
 
 // Zone color helper — mirrors the 2D G-meter's green/orange/red bands.
 // Thresholds are absolute (1G / 2G), matching the 2D meter's behaviour;
@@ -165,40 +243,44 @@ function _zoneColor(magnitude) {
   return 0xff5470;                              // --red
 }
 
-// Build the primitive kart. Lowpoly, no external assets.
-function _buildKart() {
-  var group = new THREE.Group();
-
-  var chassisMat = new THREE.MeshStandardMaterial({ color: 0x4cc2ff, roughness: 0.55 });
-  var seatMat    = new THREE.MeshStandardMaterial({ color: 0x222a3a, roughness: 0.8 });
-  var tireMat    = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
-  var poleMat    = new THREE.MeshStandardMaterial({ color: 0x888899, roughness: 0.5 });
-
-  var chassis = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.4, 1.2), chassisMat);
-  chassis.position.set(0, 0.4, 0);
-  group.add(chassis);
-
-  var seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.7), seatMat);
-  seat.position.set(-0.2, 0.9, 0);
-  group.add(seat);
-
-  var col = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6), poleMat);
-  col.position.set(0.5, 0.8, 0);
-  col.rotation.z = Math.PI / 5;
-  group.add(col);
-
-  // 4 wheels — Cylinder default-axis is Y; rotate around X to lay flat.
-  var wheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.25, 16);
-  var positions = [[0.8, 0.3,  0.65], [0.8, 0.3, -0.65], [-0.8, 0.3, 0.65], [-0.8, 0.3, -0.65]];
-  for (var i = 0; i < positions.length; i++) {
-    var w = new THREE.Mesh(wheelGeo, tireMat);
-    w.position.set(positions[i][0], positions[i][1], positions[i][2]);
-    w.rotation.x = Math.PI / 2;
-    group.add(w);
-  }
-
-  return group;
+// Modell austauschen und das bisherige freigeben. Jedes Modell wird auf
+// dieselbe Groesse gebracht (Raumdiagonale FIT_DIAGONAL), mittig gesetzt und
+// auf den Boden gestellt, damit alle den Ausschnitt gleich fuellen.
+function _showModel(object, headingDeg) {
+  _disposeGroup(_model);
+  _model = object;
+  var bbox = new THREE.Box3().setFromObject(object);
+  var size = bbox.getSize(new THREE.Vector3());
+  var center = bbox.getCenter(new THREE.Vector3());
+  var s = computeAutoFitScale(size.x, size.y, size.z, FIT_DIAGONAL);
+  object.scale.setScalar(s);
+  object.position.set(-center.x * s, -bbox.min.y * s, -center.z * s);
+  object.traverse(function (o) { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  setRigModel(_rig, object, headingDeg);
 }
+
+// Fahrzeug des aktiven Karts (Typ und Farbe). Merkt nur den Wunsch: gebaut
+// wird im naechsten sichtbaren Bild, damit weder der App-Start noch ein
+// Kart-Wechsel in der 2D-Ansicht darauf wartet. Ein hochgeladenes Modell hat
+// Vorrang, die Wahl gilt dann nach dem Zuruecksetzen.
+function setVehicle(type, color) {
+  _vehicle.type = type;
+  _vehicle.color = color;
+}
+
+function _syncVehicle() {
+  if (_shown === 'custom') return;
+  if (_shown !== _vehicle.type) {
+    _showModel(RasiVehicles3D.buildVehicle(_vehicle.type, _vehicle.color), 0);
+    _shown = _vehicle.type;
+  } else if (_shownColor !== _vehicle.color) {
+    RasiVehicles3D.paintVehicle(_model, _vehicle.color);
+  }
+  _shownColor = _vehicle.color;
+}
+
+// 'rasicross', 'crosskart' oder 'custom' (hochgeladen); null = noch keins gebaut.
+function shownModel() { return _shown; }
 
 // Idempotent. Re-init disposes the previous scene first.
 function init(canvasEl, opts) {
@@ -219,33 +301,51 @@ function init(canvasEl, opts) {
   _renderer.setPixelRatio(_curDpr);
   _renderer.setSize(_curW, _curH, false);
   _renderer.setClearColor(0x000000, 0);
+  _renderer.shadowMap.enabled = true;
 
+  // Blick von rechts hinten: rechts am Kart ist auch rechts im Bild.
   _scene = new THREE.Scene();
-  _camera = new THREE.PerspectiveCamera(45, _curW / _curH, 0.1, 50);
-  _camera.position.set(3, 2.5, 3);
-  _camera.lookAt(0, 0.4, 0);
+  _camera = new THREE.PerspectiveCamera(30, _curW / _curH, 0.1, 50);
+  _camera.position.set(3.27, 2.68, 3.27);
+  _camera.lookAt(0, 0.3, 0);
 
   // Per-frame scratch objects, created here so THREE is guaranteed present.
-  _tmpEuler = new THREE.Euler();
   _tmpArrowDir = new THREE.Vector3();
 
-  // Lighting
-  _scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-  var dir = new THREE.DirectionalLight(0xffffff, 0.8);
-  dir.position.set(4, 6, 3);
-  _scene.add(dir);
+  // Licht: Himmel/Boden, Hauptlicht von vorne oben mit Schatten und ein
+  // Streiflicht von hinten, das dunkle Teile (Reifen, Sitz) vom Grund loest.
+  _scene.add(new THREE.HemisphereLight(0xffffff, 0x5a6478, 1.7));
+  var key = new THREE.DirectionalLight(0xffffff, 1.5);
+  key.position.set(1.2, 4.5, 3.2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(512, 512);
+  key.shadow.radius = 3;
+  key.shadow.normalBias = 0.02;
+  Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 1.7, bottom: -1.7, near: 2, far: 9 });
+  key.shadow.camera.updateProjectionMatrix();
+  _scene.add(key);
+  var rim = new THREE.DirectionalLight(0xcfe0ff, 1.6);
+  rim.position.set(-3, 2.4, -3.5);
+  _scene.add(rim);
 
-  // Floor plate (semi-transparent, gives a visible shadow surface)
+  // Boden: Scheibe, die ganz in den runden Ausschnitt passt, darauf nur der
+  // Schatten. Das durchscheinende Mittelgrau hebt sich auf hellem und auf
+  // dunklem Grund ab.
   _floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(4, 3),
-    new THREE.MeshBasicMaterial({ color: 0x1a1f2c, transparent: true, opacity: 0.35 })
+    new THREE.CircleGeometry(FLOOR_RADIUS, 64),
+    new THREE.MeshBasicMaterial({ color: FLOOR_COLOR, transparent: true, opacity: 0.18 })
   );
   _floor.rotation.x = -Math.PI / 2;
   _scene.add(_floor);
+  var shade = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_RADIUS, 64), new THREE.ShadowMaterial({ opacity: 0.45 }));
+  shade.rotation.x = -Math.PI / 2;
+  shade.position.y = 0.004;
+  shade.receiveShadow = true;
+  _scene.add(shade);
 
   // Rollover floor glow: roter Ring auf dem Boden, unsichtbar bis `over`.
   _rolloverGlow = new THREE.Mesh(
-    new THREE.RingGeometry(0.9, 1.9, 40),
+    new THREE.RingGeometry(0.9, FLOOR_RADIUS, 64),
     new THREE.MeshBasicMaterial({ color: 0xff5470, transparent: true, opacity: 0, side: THREE.DoubleSide })
   );
   _rolloverGlow.rotation.x = -Math.PI / 2;
@@ -253,9 +353,9 @@ function init(canvasEl, opts) {
   _rolloverGlow.visible = false;
   _scene.add(_rolloverGlow);
 
-  // Kart
-  _kartGroup = _buildKart();
-  _scene.add(_kartGroup);
+  // Kart: das Modell selbst baut erst das erste sichtbare Bild (_syncVehicle)
+  _rig = createRig();
+  _scene.add(_rig.yaw);
 
   // G-vector arrow (origin slightly above floor, default dir +X, length tiny)
   _arrow = new THREE.ArrowHelper(
@@ -265,18 +365,18 @@ function init(canvasEl, opts) {
     0x3ee08a,
     0.2, 0.12
   );
-  _scene.add(_arrow);
+  _rig.yaw.add(_arrow);
 
   // Gz-glow vertical bar (right of the kart)
   _gzBar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 1.0, 12),
+    new THREE.CylinderGeometry(0.05, 0.05, 1.0, 16),
     new THREE.MeshBasicMaterial({ color: 0x3ee08a, transparent: true, opacity: 0.7 })
   );
-  _gzBar.position.set(0, 0.5, 1.4);
+  _gzBar.position.set(1.17, 0.5, 0);
   _gzBar.scale.y = 0.001;
   _scene.add(_gzBar);
 
-  // Drift yaw-rate arrow (raised above the kart, world-fixed like _arrow).
+  // Drift yaw-rate arrow (raised above the kart, turns with it like _arrow).
   _driftArrow = new THREE.ArrowHelper(
     new THREE.Vector3(1, 0, 0),
     new THREE.Vector3(0, 1.4, 0),
@@ -285,7 +385,7 @@ function init(canvasEl, opts) {
     0.2, 0.12
   );
   _driftArrow.visible = false;
-  _scene.add(_driftArrow);
+  _rig.yaw.add(_driftArrow);
 
   _disposed = false;
   _lastTickMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -313,6 +413,8 @@ function update(imu) {
   // Unsichtbar (anderer Tab, Uebersicht) -> keinen WebGL-Frame rendern.
   if (_renderer.domElement && !_renderer.domElement.offsetWidth) return;
 
+  _syncVehicle();
+
   var gx = Number(imu.gx) || 0;
   var gy = Number(imu.gy) || 0;
   var gz = Number(imu.gz) || 0;
@@ -323,13 +425,10 @@ function update(imu) {
   _roll  += (targetRoll  - _roll)  * _EMA_ALPHA;
   _yaw    = yawIntegrate(_yaw, Number(imu.yaw) || 0, dt);
 
-  // YXZ Euler: yaw around Y, pitch around X, roll around Z.
-  // Static heading offset (Phase 12) is added on top of the integrated yaw.
-  var headingRad = _customModelHeading * Math.PI / 180;
-  _tmpEuler.set(_pitch, _yaw + headingRad, _roll, 'YXZ');
-  _kartGroup.quaternion.setFromEuler(_tmpEuler);
+  poseRig(_rig, _pitch, _yaw, _roll);
 
-  // G-vector on the floor: longitudinal Gx -> -Z (forward), lateral Gy -> +X (left).
+  // G-vector on the floor, in kart coordinates: longitudinal Gx -> -Z
+  // (forward), lateral Gy -> +X (right).
   var lateralMag = Math.sqrt(gx * gx + gy * gy);
   var lenNorm = Math.min(1, lateralMag / _gScale) * 1.5;
   if (lenNorm < 0.02) {
@@ -373,7 +472,7 @@ function update(imu) {
     _rolloverGlow.material.opacity = rolloverGlowAlpha(over, now);
   }
   if (_floor) {
-    _floor.material.color.setHex(over ? 0x3a1420 : 0x1a1f2c);
+    _floor.material.color.setHex(over ? 0xff5470 : FLOOR_COLOR);
   }
 
   // Re-fit if the canvas client size or device pixel ratio changed (cheap
@@ -444,9 +543,10 @@ function dispose() {
     }
   } catch (e) { /* ignore */ }
   _scene = _camera = _renderer = _canvas = null;
-  _kartGroup = _arrow = _gzBar = _driftArrow = null;
+  _rig = _model = _arrow = _gzBar = _driftArrow = null;
+  _shown = null;
   _floor = _rolloverGlow = null;
-  _tmpEuler = _tmpArrowDir = null;
+  _tmpArrowDir = null;
 }
 
 function isFailed() { return _failed; }
@@ -454,12 +554,9 @@ function isFailed() { return _failed; }
 // ── Custom-model API (Phase 12) ────────────────────────────
 //
 // loadCustomModel(arrayBuffer, headingDeg) -> Promise<{ok, error?}>
-// Parses a glTF/GLB binary, auto-fits the result to the primitive kart's
-// bounding-box diagonal (~2.37), centers X/Z on origin + lifts Y so the
-// model's lowest point sits on the floor plane (y=0), wraps any non-
-// MeshStandardMaterial meshes with a default standard material so they
-// render under our lighting, then replaces the existing _kartGroup.
-// Disposes the previous group's geometry/materials before swapping.
+// Parses a glTF/GLB binary, wraps any non-MeshStandardMaterial meshes with a
+// default standard material so they render under our lighting, then replaces
+// the current model (_showModel fits it into the view).
 function loadCustomModel(arrayBuffer, headingDeg) {
   return new Promise(function (resolve) {
     if (_failed || _disposed || !_scene) {
@@ -472,18 +569,9 @@ function loadCustomModel(arrayBuffer, headingDeg) {
           var scene = gltf && gltf.scene ? gltf.scene : null;
           if (!scene) return resolve({ ok: false, error: 'parse-failed' });
 
-          // Bounding box (pre-scale).
-          var bbox = new THREE.Box3().setFromObject(scene);
-          var size = bbox.getSize(new THREE.Vector3());
-          var center = bbox.getCenter(new THREE.Vector3());
-          var s = computeAutoFitScale(size.x, size.y, size.z, Math.sqrt(4 + 0.16 + 1.44));
-          scene.scale.setScalar(s);
-          // Centre X/Z, anchor bottom on floor (y=0).
-          scene.position.set(-center.x * s, -bbox.min.y * s, -center.z * s);
-
           // Material fallback: any Mesh without a proper colored material
           // gets wrapped with a default MeshStandardMaterial so it remains
-          // visible under our AmbientLight + DirectionalLight.
+          // visible under our lights.
           scene.traverse(function (obj) {
             if (obj.isMesh && (!obj.material || !obj.material.color)) {
               if (obj.material && obj.material.dispose) obj.material.dispose();
@@ -491,12 +579,8 @@ function loadCustomModel(arrayBuffer, headingDeg) {
             }
           });
 
-          // Dispose old group, swap in the new one.
-          _disposeGroup(_kartGroup);
-          _scene.remove(_kartGroup);
-          _kartGroup = scene;
-          _scene.add(_kartGroup);
-          _customModelHeading = kartModelYawReducer(headingDeg, 'set:' + headingDeg);
+          _showModel(scene, kartModelYawReducer(headingDeg, 'set:' + headingDeg));
+          _shown = 'custom';
           resolve({ ok: true });
         } catch (e) {
           resolve({ ok: false, error: 'apply-failed' });
@@ -510,21 +594,15 @@ function loadCustomModel(arrayBuffer, headingDeg) {
   });
 }
 
-// resetToPrimitive: dispose the current _kartGroup, rebuild the primitive.
-// Heading offset is reset to 0.
-function resetToPrimitive() {
-  if (_failed || _disposed || !_scene) return;
-  _disposeGroup(_kartGroup);
-  _scene.remove(_kartGroup);
-  _kartGroup = _buildKart();
-  _scene.add(_kartGroup);
-  _customModelHeading = 0;
+// Zurueck zum eingebauten Fahrzeug des aktiven Karts (im naechsten Bild).
+function resetToVehicle() {
+  if (_shown === 'custom') _shown = null;
 }
 
-// setHeadingOffset: clamp via kartModelYawReducer and store. Effective on
-// the next update() frame (no immediate re-render — the rAF tick handles it).
+// Ausrichtung eines hochgeladenen Modells; die eingebauten schauen immer
+// nach vorne.
 function setHeadingOffset(headingDeg) {
-  _customModelHeading = kartModelYawReducer(headingDeg, 'set:' + headingDeg);
+  if (_shown === 'custom') setRigModel(_rig, _model, kartModelYawReducer(headingDeg, 'set:' + headingDeg));
 }
 
 // Dispose helper: walk a group and free geometry/material GPU resources.
@@ -555,6 +633,9 @@ export default {
   computeAutoFitScale: computeAutoFitScale,
   kartModelYawReducer: kartModelYawReducer,
   driftArrowSpec: driftArrowSpec,
+  createRig: createRig,
+  setRigModel: setRigModel,
+  poseRig: poseRig,
   init: init,
   update: update,
   start: start,
@@ -562,7 +643,9 @@ export default {
   resetYaw: resetYaw,
   dispose: dispose,
   isFailed: isFailed,
+  setVehicle: setVehicle,
+  shownModel: shownModel,
   loadCustomModel: loadCustomModel,
-  resetToPrimitive: resetToPrimitive,
+  resetToVehicle: resetToVehicle,
   setHeadingOffset: setHeadingOffset
 };

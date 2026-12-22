@@ -47,10 +47,10 @@ async function prep(page, app) {
     w.setSize(size.width, size.height);
     w.center();
   }, WIN);
-  // Der Toast haengt an der Demo-Laufzeit, nicht am Layout: das Auto-Rennen
-  // kippt den Maeher irgendwann und rcToast('⚠ Maeher umgekippt!') steht dann
-  // 4 s ueber dem Bild. Seit die Oberflaeche federt (Phase 62), braucht die
-  // Suite laenger und der Toast erwischt Bilder, die ihn vorher nie sahen.
+  // Toasts haengen an der Demo-Laufzeit, nicht am Layout, und stehen 4 s
+  // ueber dem Bild (frueher vor allem '⚠ Maeher umgekippt!', weil der
+  // Demo-Maeher staendig kippte). Seit die Oberflaeche federt (Phase 62),
+  // braucht die Suite laenger und erwischt Toasts, die sie vorher nie sah.
   // Ausgeblendet statt maskiert: er liegt position:fixed mit opacity 0 im
   // Ruhezustand -- eine Maske wuerde in JEDEM Bild einen Kasten malen und
   // alle Baselines brechen, display:none aendert kein einziges Pixel.

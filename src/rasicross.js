@@ -429,4 +429,4 @@ export {
   bridgeSend, applyTheme, setupTabs, toggleTheme,
   lastPressEl, setupPressFeedback,
 };
-export { kart3dIsReady, kart3dTickDt } from './kart3d-ui.js';
+export { kart3dIsReady, kart3dTickDt, syncKart3dVehicle } from './kart3d-ui.js';
